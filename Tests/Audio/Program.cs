@@ -108,6 +108,71 @@ static class Program
         Check(buffer.TargetMs == 30, "Raise reserve after a near miss");
     }
 
+    static void CheckAdaptiveBoundaries(AudioFrame frame)
+    {
+        var buffer = new AudioBuffer(frame);
+        var output = new float[960];
+        for (var i = 0; i < 3; i++) buffer.Write(frame);
+        buffer.Read(output, 2, 48000, 25, true);
+        for (var i = 0; i < 99; i++)
+        {
+            buffer.Write(frame);
+            buffer.Read(output, 2, 48000, 25, true);
+        }
+        buffer.Write(frame);
+        buffer.Read(new float[2880], 2, 48000, 25, true);
+        Check(buffer.TargetMs == 40, "One reserve increase on the window boundary");
+        for (var i = 0; i < 31; i++) buffer.Write(frame);
+        Array.Clear(output);
+        buffer.Read(output, 2, 48000, 25, true);
+        Check(buffer.TargetMs == 25 && output[0] == 0, "Overflow clears the reserve");
+
+        var resampled = new float[882];
+        for (int i = 0; i < 3; i++) buffer.Write(frame);
+        for (int i = 0; i < 200; i++)
+        {
+            Array.Clear(resampled);
+            buffer.Read(resampled, 2, 44100, 25, true);
+            Check(resampled[0] == 0.25f && resampled[^1] == 0.75f &&
+                  buffer.TargetMs == 25, "Stable adaptive 48 to 44.1 kHz playback");
+            buffer.Write(frame);
+        }
+    }
+
+    static void CheckMarkers()
+    {
+        // Cover gain changes and every possible offset within a 256-frame block.
+        for (int offset = 0; offset < 256; offset++)
+        {
+            var decoder = new AuraMarkerDecoder();
+            var gain = offset % 2 == 0 ? 1f : 0.15f;
+            int start = 4096 + offset, found = 0;
+            const int id = 2340;
+            for (int i = 0; i < start + 600; i++)
+            {
+                int j = i - start;
+                float l = 0, r = 0;
+                if (i >= 256)
+                {
+                    l = 0.01f * MathF.Sin(2 * MathF.PI * 440 * i / 48000);
+                    r = 0.01f * MathF.Sin(2 * MathF.PI * 660 * i / 48000);
+                }
+                // The first pulse after the tone establishes the reference peak.
+                if (j == -128) r = 0.04f;
+                if (j >= 0 && j < 384 && j % 24 < 12)
+                {
+                    r = 0.04f;
+                    l = (id & (1 << (15 - j / 24))) != 0 ? 0.03f : -0.03f;
+                }
+                if (!decoder.Push(l * gain, r * gain, i / 256, i % 256)) continue;
+                found++;
+                Check(j == 372 && decoder.Id == id && decoder.Offset == offset &&
+                      decoder.Stamp == start / 256, "Marker ID and first pulse timing");
+            }
+            Check(found == 1, "Exactly one marker after silence, tones and split blocks");
+        }
+    }
+
     // Virtual time in 48 kHz samples. Deliver one 800-sample packet per
     // 60 Hz video frame. Every two seconds, hold a packet and any later
     // arrivals until the spike ends, then release them in order.
@@ -177,6 +242,7 @@ static class Program
             return;
         }
         Check(args.Length == 0, "Expected no arguments or --simulate");
+        VideoChecks.Run();
         CaptureChecks.Run(false);
         CaptureChecks.Run(true);
         const int stride = 512;
@@ -199,6 +265,8 @@ static class Program
             Array.Fill(samples, 0.25f, 0, stride);
             Array.Fill(samples, 0.75f, stride, stride);
             CheckAdaptive(frame);
+            CheckAdaptiveBoundaries(frame);
+            CheckMarkers();
             var wifi = new AudioBuffer(frame);
             for (var i = 0; i < 8; i++) wifi.Write(frame);
             wifi.Read(output, 2, 48000, 90);

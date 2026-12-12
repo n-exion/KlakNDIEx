@@ -32,7 +32,8 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
 #if UNITY_ANDROID && !UNITY_EDITOR
         using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
         using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
-        using (var intent = activity.Call<AndroidJavaObject>("getIntent"))
+        using (var intent = activity?.Call<AndroidJavaObject>("getIntent"))
+        if (intent != null)
         {
             preRoll = intent.Call<int>("getIntExtra", "auraPreRoll", preRoll);
             dsp = intent.Call<int>("getIntExtra", "auraDSP", dsp);

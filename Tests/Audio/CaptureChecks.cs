@@ -6,7 +6,7 @@ using Klak.Ndi.Interop;
 // Simulate a native call that holds a frame until the test lets it return.
 namespace Klak.Ndi.Interop
 {
-    sealed class Recv
+    sealed partial class Recv
     {
         public readonly ManualResetEventSlim Entered = new();
         public readonly ManualResetEventSlim Resume = new();
@@ -37,6 +37,7 @@ namespace UnityEngine
     static class Debug
     {
         public static int Warnings;
+        public static void Log(string message) {}
         public static void LogWarning(string message) => Warnings++;
         public static void LogException(Exception error) => throw error;
     }

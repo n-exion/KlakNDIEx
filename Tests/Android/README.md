@@ -2,7 +2,8 @@
 
 Use Unity with Android Build Support, SDK, NDK and OpenJDK. We tested
 6000.7.0f1 with Vulkan on XREAL AURA. Open a project copy if Unity needs to
-upgrade it. Switch to Android and select **KlakNDI/Build AURA Receiver APK**.
+upgrade it. Keep the GameActivity entry point used by the sample manifest and test launcher.
+Switch to Android and select **KlakNDI/Build AURA Receiver APK**.
 The build uses only Assets/AuraReceiver.unity and has its own application ID.
 
 Connect the headset by USB and put the Mac and headset on the same LAN.
@@ -133,7 +134,11 @@ The screening thresholds are experiment choices. Require at least
 59.5 decoded fps, 99.5% audio markers, 98% matched pairs and no more
 than 2 ms of silent blocks per second. Among eligible challengers the
 script ranks median audio delay first and runs the best challenger and
-the control again for 60 seconds each. Inspect the results before using
+the control again for 60 seconds each. A latency win requires both trials
+to qualify and at least a 1 ms reduction in median audio delay. This is a
+practical noise margin. If the control fails, only stability is reported.
+The search allows 20 extra seconds per trial for startup and calibration.
+Overflow or duplicate audio marker reports invalidate the trial. Inspect the results before using
 a profile. These scripts leave the default app and package settings intact.
 
 With several active interfaces on the Mac, add `--single-nic` to either

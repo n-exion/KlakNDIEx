@@ -5,9 +5,10 @@ static class SharedInstance
 {
     #region Public properties
 
-    // NDI find object
-    static public Interop.Find Find
-      => _find ?? InitializeFind();
+    // CurrentSources and its strings are borrowed until the next query
+    // or destruction. Hold this lock through copying or recv_create_v3.
+    internal static readonly object FindLock = new object();
+    internal static Interop.Find Find => _find ?? InitializeFind();
 
     // NDI send object for the game view
     static public Interop.Send GameViewSend
@@ -24,11 +25,20 @@ static class SharedInstance
 
     internal static Interop.Find InitializeFind(string extraIp = null)
     {
-        var old = _find;
-        _find = Interop.Find.Create(extraIp);
-        old?.Dispose();
-        SetFinalizer();
-        return _find;
+        lock (FindLock)
+        {
+            var next = Interop.Find.Create(extraIp);
+            if (next == null || next.IsInvalid)
+            {
+                next?.Dispose();
+                return _find;
+            }
+            var old = _find;
+            _find = next;
+            old?.Dispose();
+            SetFinalizer();
+            return next;
+        }
     }
 
     static Interop.Send _gameViewSend;
@@ -71,8 +81,11 @@ static class SharedInstance
 
     static void OnDomainReload()
     {
-        _find?.Dispose();
-        _find = null;
+        lock (FindLock)
+        {
+            _find?.Dispose();
+            _find = null;
+        }
 
         _gameViewSend?.Dispose();
         _gameViewSend = null;

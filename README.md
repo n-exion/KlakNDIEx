@@ -122,10 +122,14 @@ Use the Audio Source to control volume and routing. Removing or disabling
 Ndi Audio Output stops audio capture and reconnects the video receiver.
 
 Mono input plays on both front channels. For multichannel input, only the
-first two channels are used. Mono output averages the pair. Playback needs
-one full DSP block plus interpolation and a pre-roll of 50 ms by default.
-Set `receiver.audioPreRollMs` at runtime to choose a minimum from 10 to
-200 ms. The fixed mode allows a 40 ms margin above that minimum and adjusts
+first two channels are used. Mono output averages the pair. Playback starts
+when the buffered input before a read reaches the larger of the configured
+pre-roll (default 50 ms) and one DSP block plus two interpolation samples.
+Set `receiver.audioPreRollMs` at runtime to choose a pre-roll from 10 to
+200 ms. A small minimum can leave little audio between packets even on
+a stable link. Aligned stereo blocks use direct copies until resampling
+introduces fractional positions. The receiver preserves fractional phase
+to avoid discontinuities. The fixed mode allows a 40 ms margin above that minimum and adjusts
 speed by up to 2% to compensate for clock drift. If the 300 ms buffer
 overflows, playback restarts with fresh audio.
 

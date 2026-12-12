@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Optimize video uploads on Apple silicon Macs using Metal.
 - Copy aligned stereo audio blocks directly when resampling is unnecessary.
 
+### Fixed
+
+- Protect finder-owned source data during discovery changes and free
+  pending video frames on capture errors.
+- Count each audio underrun once and update the buffer target immediately.
+- Guard Android Wi-Fi setup when the activity or service is unavailable.
+- Validate probe pulse timing and reject incomplete measurement logs.
+
 ## [2.1.6] - 2025-12-07
 
 ### Fixed

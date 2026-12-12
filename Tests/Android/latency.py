@@ -36,10 +36,22 @@ def clock(server, log, stop):
             continue
 
 
+def receiver_pid(adb):
+    for _ in range(20):
+        proc = subprocess.run(adb + ["shell", "pidof", "com.nexion.klakndi.auratest"],
+                              capture_output=True, text=True, timeout=5)
+        pid = proc.stdout.strip()
+        if proc.returncode == 0 and pid.isdecimal():
+            return pid
+        if proc.stderr.strip():
+            raise RuntimeError(proc.stderr.strip())
+        time.sleep(0.25)
+    raise RuntimeError("AURA Receiver did not start. Check the installed APK and USB connection.")
+
+
 def record(folder, seconds):
     adb = ["adb", "-d"]
-    pid = subprocess.check_output(adb + ["shell", "pidof", "com.nexion.klakndi.auratest"],
-                                  text=True).strip()
+    pid = receiver_pid(adb)
     with socket.socket() as server, (folder / "device.log").open("x") as device, \
             (folder / "clock.log").open("x", buffering=1) as sync, \
             (folder / "sender.log").open("x", buffering=1) as sender:
@@ -90,6 +102,8 @@ def report(folder, warmup=5, duration=60):
     video, audio = {}, {}
     silent, configs = [], []
     for line in (folder / "device.log").read_text().splitlines():
+        if line.startswith("AURAT Overflow "):
+            raise ValueError("DSP event queue overflow. Discard this trial and rerun.")
         if line.startswith("AURAT Silent "):
             silent.append(tuple(map(int, line.split()[2:])))
         if line.startswith("AURAT Config "):
@@ -102,6 +116,10 @@ def report(folder, warmup=5, duration=60):
         if kind == "V":
             video[int(idx)] = int(stamp)
         else:
+            if int(idx) % 6 != 0:
+                continue
+            if int(idx) in audio:
+                raise ValueError(f"Duplicate audio marker {idx}. Discard this trial.")
             audio[int(idx)] = int(stamp), int(offset)
     sent = list(samples(folder / "sender.log"))
     first = next((v for i, v, a in sent if i in video and i in audio), None)
@@ -120,6 +138,8 @@ def report(folder, warmup=5, duration=60):
 
     start_us, end_us = device_time(begin), device_time(finish)
     settings = [cfg for t, cfg in configs if start_us <= t < end_us]
+    if not settings:
+        raise ValueError("No AURAT Config in the measurement window. Check APK version and logs.")
     silence = [frames for t, frames in silent if start_us <= t < end_us]
     series = [[] for _ in range(4)]
     pos = 0
@@ -163,23 +183,22 @@ def report(folder, warmup=5, duration=60):
     result = dict(seconds=round(length, 3), fps=round(len(series[0]) / length, 2),
                   markers=len(series[1]), expected=markers, pairs=len(series[3]),
                   max_rtt_ms=max(x[0] for x in anchors) / 1000)
-    if settings:
-        fields = ["rate", "dsp", "buffers", "pre", "adaptive"]
-        if "wifi" in settings[0]:
-            fields.append("wifi")
-        for field in fields:
-            distinct = {cfg[field] for cfg in settings}
-            if len(distinct) != 1:
-                raise ValueError(f"{field} changed during recording")
-            result[field] = distinct.pop()
-        if result["rate"] != "48000":
-            raise ValueError("48 kHz audio required")
-        targets = [int(cfg["target"]) for cfg in settings]
-        result.update(target_min=min(targets), target_max=max(targets),
-                      silent_blocks=len(silence), silent_ms=round(sum(silence) / 48, 2))
-        print(f"Wi-Fi lock {result.get('wifi', 'n/a')} DSP {result['dsp']} pre {result['pre']} adaptive {result['adaptive']} "
-              f"target {min(targets)}-{max(targets)} ms, silent {len(silence)} blocks "
-              f"({result['silent_ms']} ms)")
+    fields = ["rate", "dsp", "buffers", "pre", "adaptive"]
+    if "wifi" in settings[0]:
+        fields.append("wifi")
+    for field in fields:
+        distinct = {cfg[field] for cfg in settings}
+        if len(distinct) != 1:
+            raise ValueError(f"{field} changed during recording")
+        result[field] = distinct.pop()
+    if result["rate"] != "48000":
+        raise ValueError("48 kHz audio required")
+    targets = [int(cfg["target"]) for cfg in settings]
+    result.update(target_min=min(targets), target_max=max(targets),
+                  silent_blocks=len(silence), silent_ms=round(sum(silence) / 48, 2))
+    print(f"Wi-Fi lock {result.get('wifi', 'n/a')} DSP {result['dsp']} pre {result['pre']} adaptive {result['adaptive']} "
+          f"target {min(targets)}-{max(targets)} ms, silent {len(silence)} blocks "
+          f"({result['silent_ms']} ms)")
     for name, values in zip(("Video", "Audio callback", "Audio sample", "A-V"), series):
         if len(values) < 2:
             raise ValueError(f"Insufficient {name} samples")

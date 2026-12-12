@@ -20,13 +20,18 @@ def rank(row):
             row["Audio sample_p95_ms"])
 
 
+def improves(candidate, control):
+    # One millisecond is a practical noise margin, not a significance test.
+    return candidate["Audio sample_median_ms"] + 1 <= control["Audio sample_median_ms"]
+
+
 def search(run):
     control = run("adaptive", 25)
     wifi = run("wifi-adaptive", 25)
     # Use video arrival jitter as an independent indication of batching.
-    use_wifi = (wifi["fps"] >= 59.5 and
-                (wifi["Video_p95_ms"] < 0.85 * control["Video_p95_ms"]
-                 or (eligible(wifi) and (not eligible(control) or rank(wifi) < rank(control)))))
+    use_wifi = eligible(wifi) and (
+        not eligible(control) or improves(wifi, control)
+        or wifi["Video_p95_ms"] < 0.85 * control["Video_p95_ms"])
     prefix = "wifi-" if use_wifi else ""
     print(f"Screening smaller blocks with Wi-Fi lock={use_wifi}", flush=True)
     compact = run(prefix + "compact", 25)
@@ -45,7 +50,11 @@ def search(run):
     print(f"Validating {selected} and repeating control in reverse order", flush=True)
     final = run(selected, 60)
     baseline = run("adaptive", 60)
-    if eligible(final) and rank(final) < rank(baseline):
+    if not eligible(final):
+        print("Candidate failed the validation criteria.")
+    elif not eligible(baseline):
+        print(f"Only {selected} passed validation. No reliable latency comparison.")
+    elif improves(final, baseline):
         print(f"Lower median audio delay in validation: {selected}")
     else:
         print("Validation did not establish a lower-latency alternative.")
@@ -65,7 +74,7 @@ if __name__ == "__main__":
 
         def measure(profile, duration):
             entry = args.folder / f"{len(results)+1}-{profile}"
-            row = trial(entry, args.host, profile, duration + 14, duration)
+            row = trial(entry, args.host, profile, duration + 20, duration)
             row["single_nic"] = args.single_nic
             writer = csv.DictWriter(out, fieldnames=list(row))
             if not results:

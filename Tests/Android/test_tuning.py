@@ -49,6 +49,31 @@ class SearchTest(unittest.TestCase):
             search(run)
         self.assertEqual(calls[-2:], [("wifi-lean", 60), ("adaptive", 60)])
 
+    def test_bad_wifi_cannot_win_by_video_alone(self):
+        calls = []
+
+        def run(name, seconds):
+            calls.append(name)
+            wifi = name.startswith("wifi-")
+            return result(name, seconds, 50, video=10 if wifi else 70,
+                          silent=100 if wifi else 0)
+
+        with redirect_stdout(StringIO()):
+            search(run)
+        self.assertEqual(calls[2], "compact")
+
+    def test_validation_requires_stable_control_and_margin(self):
+        for silence, delay, expected in ((130, 65, "Only compact"), (0, 70.9, "did not"),
+                                         (0, 71, "Lower median")):
+            def run(name, seconds):
+                if name == "adaptive" and seconds == 60:
+                    return result(name, seconds, delay, silent=silence)
+                return result(name, seconds, 70 if name == "compact" else 90)
+
+            with redirect_stdout(StringIO()) as out:
+                search(run)
+            self.assertIn(expected, out.getvalue())
+
     def test_avoid_unstable_profiles(self):
         calls = []
 

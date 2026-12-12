@@ -10,14 +10,28 @@ static class AndroidHelper
 
     static AndroidJavaObject _mcastLock;
 
+    internal static AndroidJavaObject GetWifiManager()
+    {
+        using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+        using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+        using var app = activity?.Call<AndroidJavaObject>("getApplicationContext");
+        return app?.Call<AndroidJavaObject>("getSystemService", "wifi");
+    }
+
     public static void SetupNetwork()
     {
-        // Multicast lock acquisition
-        var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
-        var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
-        var wifi = activity.Call<AndroidJavaObject>("getSystemService", "wifi");
-        _mcastLock = wifi.Call<AndroidJavaObject>("createMulticastLock", "lock");
-        _mcastLock.Call("acquire");
+        try
+        {
+            using var wifi = GetWifiManager();
+            _mcastLock = wifi?.Call<AndroidJavaObject>("createMulticastLock", "KlakNDI");
+            _mcastLock?.Call("acquire");
+        }
+        catch (AndroidJavaException e)
+        {
+            _mcastLock?.Dispose();
+            _mcastLock = null;
+            Debug.LogWarning("NDI multicast unavailable: " + e.Message);
+        }
     }
 
     #else

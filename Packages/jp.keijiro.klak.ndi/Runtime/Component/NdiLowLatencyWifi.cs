@@ -18,13 +18,13 @@ public sealed class NdiLowLatencyWifi : IDisposable
         {
             using var version = new AndroidJavaClass("android.os.Build$VERSION");
             if (version.GetStatic<int>("SDK_INT") < 29) return;
-            using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
-            using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
-            using var wifi = activity.Call<AndroidJavaObject>("getSystemService", "wifi");
+            using var wifi = AndroidHelper.GetWifiManager();
             if (wifi == null) return;
             using var manager = new AndroidJavaClass("android.net.wifi.WifiManager");
             var mode = manager.GetStatic<int>("WIFI_MODE_FULL_LOW_LATENCY");
             _lock = wifi.Call<AndroidJavaObject>("createWifiLock", mode, "KlakNDI");
+            if (_lock == null) return;
+            _lock.Call("setReferenceCounted", false);
             _lock.Call("acquire");
             isHeld = _lock.Call<bool>("isHeld");
         }

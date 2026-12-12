@@ -4,10 +4,17 @@ import shutil
 import tempfile
 import unittest
 
-from latency import report
+from latency import report, receiver_pid
+from unittest.mock import patch, Mock
 
 
 class TimingTest(unittest.TestCase):
+    def test_missing_pid(self):
+        with patch("latency.subprocess.run", return_value=Mock(
+                returncode=1, stdout="", stderr="")), patch("latency.time.sleep"):
+            with self.assertRaisesRegex(RuntimeError, "did not start"):
+                receiver_pid(["adb", "-d"])
+
     def test_drift_and_missing_video(self):
         folder = Path(tempfile.mkdtemp())
         try:
@@ -45,6 +52,15 @@ class TimingTest(unittest.TestCase):
             self.assertEqual(float(rows[312]["audio_callback_ms"]), 100)
             self.assertEqual(float(rows[312]["audio_sample_ms"]), 110)
             self.assertEqual(float(rows[312]["audio_minus_video_ms"]), 71)
+            log = folder / "device.log"
+            original = log.read_text()
+            for invalid, message in (
+                (original + "AURAT Overflow 4\n", "overflow"),
+                (original + "AURAT A 312 999999 0\n", "Duplicate"),
+                (original.replace("AURAT Config", "missing"), "No AURAT Config")):
+                log.write_text(invalid)
+                with self.assertRaisesRegex(ValueError, message):
+                    report(folder)
         finally:
             shutil.rmtree(folder)
 

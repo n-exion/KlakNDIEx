@@ -55,6 +55,7 @@ public class Find : SafeHandleZeroOrMinusOneIsInvalid
 
     unsafe Span<Source> GetCurrentSourcesAsSpan()
     {
+        if (IsInvalid || IsClosed) return Span<Source>.Empty;
         uint count;
         var array = _GetCurrentSources(this, out count);
         return new Span<Source>((void*)array, (int)count);

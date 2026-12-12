@@ -13,8 +13,13 @@ public static class NdiFinder
     public static IEnumerable<string> EnumerateSourceNames()
     {
         var list = new List<string>();
-        foreach (var source in SharedInstance.Find.CurrentSources)
-            list.Add(source.NdiName);
+        lock (SharedInstance.FindLock)
+        {
+            var find = SharedInstance.Find;
+            if (find == null) return list;
+            foreach (var source in find.CurrentSources)
+                list.Add(source.NdiName);
+        }
         return list;
     }
 }

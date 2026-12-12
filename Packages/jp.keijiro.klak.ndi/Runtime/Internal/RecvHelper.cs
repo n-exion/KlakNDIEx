@@ -5,24 +5,26 @@ namespace Klak.Ndi {
 // Small helper class for NDI recv interop
 static class RecvHelper
 {
-    public static Interop.Source? FindSource(string sourceName)
+    public static Interop.Recv TryCreateRecv(string sourceName)
     {
-        foreach (var source in SharedInstance.Find.CurrentSources)
-            if (source.NdiName == sourceName) return source;
-        return null;
-    }
-
-    public static unsafe Interop.Recv TryCreateRecv(string sourceName)
-    {
-        var source = FindSource(sourceName);
-        if (source == null) return null;
-
-        var opt = new Interop.Recv.Settings
-          { Source = (Interop.Source)source,
-            ColorFormat = Interop.ColorFormat.Fastest,
-            Bandwidth = Interop.Bandwidth.Highest };
-
-        return Interop.Recv.Create(opt);
+        lock (SharedInstance.FindLock)
+        {
+            var find = SharedInstance.Find;
+            if (find == null) return null;
+            foreach (var source in find.CurrentSources)
+            {
+                if (source.NdiName != sourceName) continue;
+                var opt = new Interop.Recv.Settings
+                  { Source = source,
+                    ColorFormat = Interop.ColorFormat.Fastest,
+                    Bandwidth = Interop.Bandwidth.Highest };
+                var recv = Interop.Recv.Create(opt);
+                if (recv != null && !recv.IsInvalid) return recv;
+                recv?.Dispose();
+                return null;
+            }
+            return null;
+        }
     }
 
     public static Interop.VideoFrame? TryCaptureVideoFrame
@@ -31,22 +33,30 @@ static class RecvHelper
         skipped = 0;
         // Bound the work even when the sender outpaces the render loop.
         Interop.VideoFrame? latest = null;
-        for (var i = 0; i < 10; i++)
+        try
         {
-            var type = recv.Capture(out var video, IntPtr.Zero, IntPtr.Zero, 0);
-            if (type == Interop.FrameType.StatusChange) continue;
-            if (type != Interop.FrameType.Video) break;
-            if (latest.HasValue)
+            for (var i = 0; i < 10; i++)
             {
-                recv.FreeVideoFrame(latest.Value);
-                skipped++;
+                var type = recv.Capture(out var video, IntPtr.Zero, IntPtr.Zero, 0);
+                if (type == Interop.FrameType.StatusChange) continue;
+                if (type != Interop.FrameType.Video) break;
+                var previous = latest;
+                latest = video;
+                if (previous.HasValue)
+                {
+                    recv.FreeVideoFrame(previous.Value);
+                    skipped++;
+                }
+                // Keep short bursts for later updates without waiting.
+                if (tolerance > 0 && recv.QueuedVideoFrames <= tolerance) break;
             }
-            latest = video;
-            // Keep short bursts for the next display updates. Never wait for
-            // additional frames, and trim longer backlogs as before.
-            if (tolerance > 0 && recv.QueuedVideoFrames <= tolerance) break;
+            return latest;
         }
-        return latest;
+        catch
+        {
+            if (latest.HasValue) recv.FreeVideoFrame(latest.Value);
+            throw;
+        }
     }
 }
 

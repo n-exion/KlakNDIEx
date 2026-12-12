@@ -83,40 +83,42 @@ sealed class AudioBuffer
         _lowWater = int.MaxValue;
     }
 
+    int UpdateTarget(int floorMs, int blockMinimum)
+    {
+        _reserveMs = Math.Min(_reserveMs, Math.Min(65, 200 - floorMs));
+        var preRoll = _rate * (floorMs + _reserveMs) / 1000;
+        var minimum = Math.Max(preRoll, blockMinimum);
+        _targetMs = (int)Math.Ceiling(1000.0 * minimum / _rate);
+        return minimum;
+    }
+
     // The caller supplies silence for unused channels and underruns.
     public void Read(float[] data, int channels, int rate, int preRollMs = 50,
                      bool adaptive = false)
     {
         if (channels <= 0 || rate <= 0) return;
+        var frames = data.Length / channels;
+        var blockMinimum = (int)Math.Ceiling((double)frames * _rate / rate) + 2;
+        var floorMs = Math.Clamp(preRollMs, 10, 200);
         if (_overflow)
         {
             // After a DSP pause, discard stale audio and prime from live input.
             _read = _write;
             _overflow = false;
             _reserveMs = 0;
+            UpdateTarget(floorMs, blockMinimum);
             ResetPlayback();
             return;
         }
         var read = _read;
         var count = (_write - read + _capacity) % _capacity;
-        var frames = data.Length / channels;
-        var blockSamples = (double)frames * _rate / rate;
-        // Leave room for interpolation even when one block exceeds the pre-roll.
-        // Until playback starts, an incomplete block is not an underrun.
-        var floorMs = Math.Clamp(preRollMs, 10, 200);
         if (!adaptive)
         {
             _reserveMs = _windowFrames = 0;
             _lowWater = int.MaxValue;
         }
-        else if (_playing)
-        {
-            Adapt(count - (int)Math.Ceiling(blockSamples), frames, rate);
-        }
-        _reserveMs = Math.Min(_reserveMs, Math.Min(65, 200 - floorMs));
-        var preRollSamples = _rate * (floorMs + _reserveMs) / 1000;
-        var minimum = Math.Max(preRollSamples, (int)Math.Ceiling(blockSamples) + 2);
-        _targetMs = (int)Math.Ceiling(1000.0 * minimum / _rate);
+        // Both thresholds apply to occupancy before consuming this block.
+        var minimum = UpdateTarget(floorMs, blockMinimum);
         if (!_playing && count < minimum) return;
 
         // Allow one 60 Hz packet of jitter in adaptive mode. Limit changes
@@ -127,16 +129,29 @@ sealed class AudioBuffer
           : (surplus > 0.04 ? 1.02 : surplus < 0 ? 0.98 : 1);
         _speed += (target - _speed) * 0.05;
         var step = _speed * _rate / rate;
-        if (count < (int)(_phase + frames * step) + 2)
+        var consumed = (int)(_phase + frames * step);
+        if (count < consumed + 2)
         {
-            if (adaptive) _reserveMs += 15;
+            if (adaptive)
+            {
+                _reserveMs += 15;
+                UpdateTarget(floorMs, blockMinimum);
+            }
             _read = (read + count) % _capacity;
             ResetPlayback();
             return;
         }
 
+        // Count only successful reads. A starvation at the end of a
+        // window must not also be counted as a near miss.
+        if (adaptive && _playing)
+        {
+            Adapt(count - consumed, frames, rate);
+            UpdateTarget(floorMs, blockMinimum);
+        }
         _playing = true;
-        // With aligned stereo samples the ring already has Unity's layout.
+        // Only aligned, unresampled stereo can bypass interpolation.
+        // Never round a fractional phase to regain this fast path.
         // Keep the read index private until both sides of a wrap are copied.
         if (channels == 2 && step == 1 && _phase == 0)
         {

@@ -5,7 +5,10 @@
   "description": "NewTek NDI® plugin for Unity",
   "unity": "2022.3",
   "author": "Keijiro Takahashi",
-  "dependencies": { "com.unity.modules.screencapture": "1.0.0" },
+  "dependencies": {
+    "com.unity.modules.audio": "1.0.0",
+    "com.unity.modules.screencapture": "1.0.0"
+  },
   "changelogUrl": "https://github.com/keijiro/KlakNDI/blob/main/CHANGELOG.md",
   "documentationUrl": "https://github.com/keijiro/KlakNDI",
   "licensesUrl": "https://github.com/keijiro/KlakNDI/blob/main/LICENSE",

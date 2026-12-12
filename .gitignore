@@ -13,3 +13,6 @@ Desktop.ini
 /mono_crash.*.json
 
 /*.tgz
+
+/Tests/**/bin/
+/Tests/**/obj/

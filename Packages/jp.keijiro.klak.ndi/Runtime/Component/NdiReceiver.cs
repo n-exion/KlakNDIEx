@@ -1,5 +1,4 @@
-﻿using Unity.Collections.LowLevel.Unsafe;
-using UnityEngine;
+﻿using UnityEngine;
 using IntPtr = System.IntPtr;
 using Marshal = System.Runtime.InteropServices.Marshal;
 
@@ -11,19 +10,28 @@ public sealed partial class NdiReceiver : MonoBehaviour
     #region Receiver objects
 
     Interop.Recv _recv;
+    volatile AudioCapture _audio;
+    bool _receiveAudio;
     FormatConverter _converter;
     MaterialPropertyBlock _override;
 
     void PrepareReceiverObjects()
     {
         if (_recv == null) _recv = RecvHelper.TryCreateRecv(ndiName);
+        if (_recv != null && _receiveAudio && _audio == null)
+            _audio = new AudioCapture(_recv);
         if (_converter == null) _converter = new FormatConverter(_resources);
         if (_override == null) _override = new MaterialPropertyBlock();
     }
 
     void ReleaseReceiverObjects()
     {
-        _recv?.Dispose();
+        var audio = _audio;
+        _audio = null;
+        if (audio != null)
+            audio.StopAndDisposeReceiver();
+        else
+            _recv?.Dispose();
         _recv = null;
 
         _converter?.Dispose();
@@ -46,21 +54,27 @@ public sealed partial class NdiReceiver : MonoBehaviour
         if (frameOrNull == null) return null;
         var frame = (Interop.VideoFrame)frameOrNull;
 
-        // Pixel format conversion
-        var rt = _converter.Decode
-          (frame.Width, frame.Height, Util.HasAlpha(frame.FourCC), frame.Data);
-
-        // Metadata retrieval
-        if (frame.Metadata != IntPtr.Zero)
+        try
+        {
+            var rt = _converter.Decode
+              (frame.Width, frame.Height, Util.HasAlpha(frame.FourCC), frame.Data);
             metadata = Marshal.PtrToStringAnsi(frame.Metadata);
-        else
-            metadata = null;
-
-        // Video frame release
-        _recv.FreeVideoFrame(frame);
-
-        return rt;
+            return rt;
+        }
+        finally
+        {
+            _recv.FreeVideoFrame(frame);
+        }
     }
+
+    internal void SetAudioEnabled(bool enabled)
+    {
+        _receiveAudio = enabled;
+        if (!enabled && _audio != null) Restart();
+    }
+
+    internal void ReadAudio(float[] data, int channels, int rate)
+      => _audio?.Read(data, channels, rate);
 
     #endregion
 

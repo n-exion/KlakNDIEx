@@ -48,6 +48,12 @@ public class Recv : SafeHandleZeroOrMinusOneIsInvalid
       (out VideoFrame video, IntPtr audio, IntPtr metadata, uint timeout)
       => _Capture(this, out video, audio, metadata, timeout);
 
+    internal FrameType CaptureAudio(out AudioFrame frame, uint timeout)
+      => _CaptureAudio(this, IntPtr.Zero, out frame, IntPtr.Zero, timeout);
+
+    internal void FreeAudioFrame(in AudioFrame frame)
+      => _FreeAudio(this, frame);
+
     public void FreeVideoFrame(in VideoFrame frame)
       => _FreeVideo(this, frame);
 
@@ -79,6 +85,14 @@ public class Recv : SafeHandleZeroOrMinusOneIsInvalid
     static extern FrameType _Capture
       (Recv recv, out VideoFrame video,
        IntPtr audio, IntPtr metadata, uint timeout);
+
+    [DllImport(Config.DllName, EntryPoint = "NDIlib_recv_capture_v2")]
+    static extern FrameType _CaptureAudio
+      (Recv recv, IntPtr video, out AudioFrame audio,
+       IntPtr metadata, uint timeout);
+
+    [DllImport(Config.DllName, EntryPoint = "NDIlib_recv_free_audio_v2")]
+    static extern void _FreeAudio(Recv recv, in AudioFrame data);
 
     [DllImport(Config.DllName, EntryPoint = "NDIlib_recv_free_video_v2")]
     static extern void _FreeVideo(Recv recv, in VideoFrame data);

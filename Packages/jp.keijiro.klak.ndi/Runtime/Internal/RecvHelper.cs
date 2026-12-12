@@ -27,10 +27,17 @@ static class RecvHelper
 
     public static Interop.VideoFrame? TryCaptureVideoFrame(Interop.Recv recv)
     {
-        Interop.VideoFrame video;
-        var type = recv.Capture(out video, IntPtr.Zero, IntPtr.Zero, 0);
-        if (type != Interop.FrameType.Video) return null;
-        return (Interop.VideoFrame?)video;
+        // Bound the work even when the sender outpaces the render loop.
+        Interop.VideoFrame? latest = null;
+        for (var i = 0; i < 10; i++)
+        {
+            var type = recv.Capture(out var video, IntPtr.Zero, IntPtr.Zero, 0);
+            if (type == Interop.FrameType.StatusChange) continue;
+            if (type != Interop.FrameType.Video) break;
+            if (latest.HasValue) recv.FreeVideoFrame(latest.Value);
+            latest = video;
+        }
+        return latest;
     }
 }
 

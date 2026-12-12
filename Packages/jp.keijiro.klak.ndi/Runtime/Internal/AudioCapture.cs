@@ -7,6 +7,8 @@ namespace Klak.Ndi {
 sealed class AudioCapture
 {
     readonly Recv _recv;
+    readonly Thread _worker;
+    const int ShutdownTimeoutMs = 100;
     int _owners = 2; // Main thread and capture worker
     volatile bool _stop;
     volatile AudioBuffer _buffer;
@@ -14,7 +16,8 @@ sealed class AudioCapture
     public AudioCapture(Recv recv)
     {
         _recv = recv;
-        new Thread(Run) { IsBackground = true, Name = "NDI audio" }.Start();
+        _worker = new Thread(Run) { IsBackground = true, Name = "NDI audio" };
+        _worker.Start();
     }
 
     public void Read(float[] data, int channels, int rate)
@@ -23,8 +26,13 @@ sealed class AudioCapture
     // The main thread has finished using the shared video/audio handle.
     public void StopAndDisposeReceiver()
     {
-        _stop = true;
+        // Hand off final disposal before asking the worker to exit. If a native
+        // call stalls, the worker retains its handle until the frame is freed.
         ReleaseReceiver();
+        _stop = true;
+        if (!_worker.Join(ShutdownTimeoutMs))
+            UnityEngine.Debug.LogWarning
+              ("NDI audio shutdown timed out. Receiver cleanup will continue in the background.");
     }
 
     void ReleaseReceiver()

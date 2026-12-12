@@ -10,8 +10,31 @@ static class Program
         if (!condition) throw new Exception(message);
     }
 
+    static void CheckLargeBlock(AudioFrame frame, int outputRate, int frames)
+    {
+        var buffer = new AudioBuffer(frame);
+        var output = new float[frames * 2];
+        for (var cycle = 0; cycle < 2; cycle++)
+        {
+            // 50 ms is insufficient for this DSP block. Keep it until more arrives.
+            for (var i = 0; i < 5; i++) buffer.Write(frame);
+            buffer.Read(output, 2, outputRate);
+            Check(output[0] == 0, "Wait for a full DSP block");
+            for (var i = 0; i < 5; i++) buffer.Write(frame);
+            buffer.Read(output, 2, outputRate);
+            Check(output[0] == 0.25f && output[^1] == 0.75f,
+                  $"Retain pre-roll for {frames} frames at {outputRate} Hz");
+
+            Array.Clear(output);
+            buffer.Read(output, 2, outputRate);
+            Check(output[0] == 0, "Underrun before re-priming");
+        }
+    }
+
     static unsafe void Main()
     {
+        CaptureChecks.Run(false);
+        CaptureChecks.Run(true);
         const int stride = 512;
         var samples = new float[stride * 2];
         fixed (float* ptr = samples)
@@ -30,6 +53,8 @@ static class Program
             var output = new float[960];
             Array.Fill(samples, 0.25f, 0, stride);
             Array.Fill(samples, 0.75f, stride, stride);
+            CheckLargeBlock(frame, 48000, 4096);
+            CheckLargeBlock(frame, 22050, 2048);
             for (var i = 0; i < 4; i++) buffer.Write(frame);
             buffer.Read(output, 2, 48000);
             Check(output[0] == 0, "Wait for pre-roll");
@@ -72,6 +97,6 @@ static class Program
             Check(Math.Abs(block[0] - 128 * 48000.0 / 44100) < 0.001 &&
                   block[0] == block[1], "Fractional phase and mono duplication");
         }
-        Console.WriteLine("Audio buffer checks passed");
+        Console.WriteLine("Audio capture and buffer checks passed");
     }
 }

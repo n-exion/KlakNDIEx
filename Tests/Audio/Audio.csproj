@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(RuntimeDir)/Internal/AudioBuffer.cs" />
+    <Compile Include="$(RuntimeDir)/Internal/AudioCapture.cs" />
     <Compile Include="$(RuntimeDir)/Interop/Structs.cs" />
   </ItemGroup>
 </Project>

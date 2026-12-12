@@ -123,9 +123,10 @@ Ndi Audio Output stops audio capture and reconnects the video receiver.
 
 Mono input plays on both front channels. For multichannel input, only the
 first two channels are used. Mono output averages the pair. Playback starts
-after at least 50 ms of audio has accumulated. The resampler targets 70 ms
-of buffered audio and adjusts speed by up to 2% to compensate for clock
-drift. If the 300 ms buffer overflows, playback restarts with fresh audio.
+once the buffer holds at least 50 ms and enough samples for one full DSP
+block plus interpolation. The resampler targets 20 ms above that minimum
+and adjusts speed by up to 2% to compensate for clock drift. If the 300 ms
+buffer overflows, playback restarts with fresh audio.
 
 Tips for Scripting
 ------------------

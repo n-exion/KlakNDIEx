@@ -79,14 +79,19 @@ sealed class AudioBuffer
         }
         var read = _read;
         var count = (_write - read + _capacity) % _capacity;
-        if (!_playing && count < _rate / 20) return; // 50 ms pre-roll
+        var frames = data.Length / channels;
+        var blockSamples = (double)frames * _rate / rate;
+        // Leave room for interpolation even when one block exceeds 50 ms.
+        // Until playback starts, an incomplete block is not an underrun.
+        var minimum = Math.Max(_rate / 20, (int)Math.Ceiling(blockSamples) + 2);
+        if (!_playing && count < minimum) return;
 
-        // Gradually compensate clock drift around 70 ms, with a 20 ms deadband.
-        var depth = (double)count / _rate;
-        var target = depth > 0.09 ? 1.02 : depth < 0.05 ? 0.98 : 1;
+        // Keep the 40 ms deadband above the minimum so a large block alone
+        // never causes the resampler to speed up and drain its own pre-roll.
+        var surplus = (double)(count - minimum) / _rate;
+        var target = surplus > 0.04 ? 1.02 : surplus < 0 ? 0.98 : 1;
         _speed += (target - _speed) * 0.05;
         var step = _speed * _rate / rate;
-        var frames = data.Length / channels;
         if (count < (int)(_phase + frames * step) + 2)
         {
             _read = (read + count) % _capacity;

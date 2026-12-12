@@ -23,6 +23,20 @@ public class Find : SafeHandleZeroOrMinusOneIsInvalid
     public static Find Create()
       => _Create(new Settings { ShowLocalSources = true });
 
+    internal static Find Create(string extraIp)
+    {
+        if (string.IsNullOrEmpty(extraIp)) return Create();
+        var address = Marshal.StringToHGlobalAnsi(extraIp);
+        try
+        {
+            return _Create(new Settings { ShowLocalSources = true, ExtraIPs = address });
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(address);
+        }
+    }
+
     public Span<Source> CurrentSources
       => GetCurrentSourcesAsSpan();
 

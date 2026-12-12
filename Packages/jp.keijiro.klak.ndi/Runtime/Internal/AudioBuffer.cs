@@ -66,7 +66,7 @@ sealed class AudioBuffer
     }
 
     // The caller supplies silence for unused channels and underruns.
-    public void Read(float[] data, int channels, int rate)
+    public void Read(float[] data, int channels, int rate, int preRollMs = 50)
     {
         if (channels <= 0 || rate <= 0) return;
         if (_overflow)
@@ -81,9 +81,10 @@ sealed class AudioBuffer
         var count = (_write - read + _capacity) % _capacity;
         var frames = data.Length / channels;
         var blockSamples = (double)frames * _rate / rate;
-        // Leave room for interpolation even when one block exceeds 50 ms.
+        // Leave room for interpolation even when one block exceeds the pre-roll.
         // Until playback starts, an incomplete block is not an underrun.
-        var minimum = Math.Max(_rate / 20, (int)Math.Ceiling(blockSamples) + 2);
+        var preRollSamples = _rate * Math.Clamp(preRollMs, 10, 200) / 1000;
+        var minimum = Math.Max(preRollSamples, (int)Math.Ceiling(blockSamples) + 2);
         if (!_playing && count < minimum) return;
 
         // Keep the 40 ms deadband above the minimum so a large block alone

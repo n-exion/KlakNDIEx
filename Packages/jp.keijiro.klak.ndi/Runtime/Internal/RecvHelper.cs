@@ -25,8 +25,10 @@ static class RecvHelper
         return Interop.Recv.Create(opt);
     }
 
-    public static Interop.VideoFrame? TryCaptureVideoFrame(Interop.Recv recv)
+    public static Interop.VideoFrame? TryCaptureVideoFrame
+      (Interop.Recv recv, int tolerance, out int skipped)
     {
+        skipped = 0;
         // Bound the work even when the sender outpaces the render loop.
         Interop.VideoFrame? latest = null;
         for (var i = 0; i < 10; i++)
@@ -34,8 +36,15 @@ static class RecvHelper
             var type = recv.Capture(out var video, IntPtr.Zero, IntPtr.Zero, 0);
             if (type == Interop.FrameType.StatusChange) continue;
             if (type != Interop.FrameType.Video) break;
-            if (latest.HasValue) recv.FreeVideoFrame(latest.Value);
+            if (latest.HasValue)
+            {
+                recv.FreeVideoFrame(latest.Value);
+                skipped++;
+            }
             latest = video;
+            // Keep short bursts for the next display updates. Never wait for
+            // additional frames, and trim longer backlogs as before.
+            if (tolerance > 0 && recv.QueuedVideoFrames <= tolerance) break;
         }
         return latest;
     }

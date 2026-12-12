@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 
+- Runtime controls for video queue tolerance and audio pre-roll, decoded
+  and skipped frame counters, and IP-assisted source discovery.
+- Android receiver sample and macOS 1080p60 stereo test sender.
 - Optional NDI audio playback through a Unity Audio Source with adaptive
   resampling and a bounded jitter buffer.
 

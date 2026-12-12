@@ -22,9 +22,11 @@ static class SharedInstance
 
     static Interop.Find _find;
 
-    static Interop.Find InitializeFind()
+    internal static Interop.Find InitializeFind(string extraIp = null)
     {
-        _find = Interop.Find.Create();
+        var old = _find;
+        _find = Interop.Find.Create(extraIp);
+        old?.Dispose();
         SetFinalizer();
         return _find;
     }

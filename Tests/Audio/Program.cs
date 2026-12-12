@@ -80,6 +80,14 @@ static class Program
             var output = new float[960];
             Array.Fill(samples, 0.25f, 0, stride);
             Array.Fill(samples, 0.75f, stride, stride);
+            var wifi = new AudioBuffer(frame);
+            for (var i = 0; i < 8; i++) wifi.Write(frame);
+            wifi.Read(output, 2, 48000, 90);
+            Check(output[0] == 0, "Wait for 90 ms of audio");
+            wifi.Write(frame);
+            wifi.Read(output, 2, 48000, 90);
+            Check(output[0] == 0.25f && output[^1] == 0.75f, "Start at 90 ms");
+            Array.Clear(output);
             CheckLargeBlock(frame, 48000, 4096);
             CheckLargeBlock(frame, 22050, 2048);
             for (var i = 0; i < 4; i++) buffer.Write(frame);

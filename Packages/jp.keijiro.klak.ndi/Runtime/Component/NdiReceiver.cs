@@ -50,7 +50,9 @@ public sealed partial class NdiReceiver : MonoBehaviour
         if (_recv == null) return null;
 
         // Video frame capturing
-        var frameOrNull = RecvHelper.TryCaptureVideoFrame(_recv);
+        var frameOrNull = RecvHelper.TryCaptureVideoFrame
+          (_recv, videoQueueTolerance, out var skipped);
+        skippedFrameCount += (uint)skipped;
         if (frameOrNull == null) return null;
         var frame = (Interop.VideoFrame)frameOrNull;
 
@@ -58,6 +60,7 @@ public sealed partial class NdiReceiver : MonoBehaviour
         {
             var rt = _converter.Decode
               (frame.Width, frame.Height, Util.HasAlpha(frame.FourCC), frame.Data);
+            if (rt != null) decodedFrameCount++;
             metadata = Marshal.PtrToStringAnsi(frame.Metadata);
             return rt;
         }
@@ -74,7 +77,7 @@ public sealed partial class NdiReceiver : MonoBehaviour
     }
 
     internal void ReadAudio(float[] data, int channels, int rate)
-      => _audio?.Read(data, channels, rate);
+      => _audio?.Read(data, channels, rate, audioPreRollMs);
 
     #endregion
 

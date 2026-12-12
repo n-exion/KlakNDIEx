@@ -48,6 +48,17 @@ public sealed partial class NdiReceiver : MonoBehaviour
 
     public RenderTexture texture => _converter?.LastDecoderOutput;
 
+    // Runtime tuning. Defaults retain latest-frame capture and 50 ms of audio.
+    public int videoQueueTolerance { get; set; }
+    volatile int _audioPreRollMs = 50;
+    public int audioPreRollMs
+      { get => _audioPreRollMs;
+        set => _audioPreRollMs = Mathf.Clamp(value, 10, 200); }
+
+    // Cumulative across source changes. Excludes frames skipped before decoding.
+    public ulong decodedFrameCount { get; private set; }
+    public ulong skippedFrameCount { get; private set; }
+
     public string metadata { get; set; }
 
     public Interop.Recv internalRecvObject => _recv;

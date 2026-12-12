@@ -33,3 +33,40 @@ frames discarded by the receiver loop. Silent counts all-zero DSP blocks.
 Exclude startup and sender shutdown. Divide total decoded frames by total
 elapsed seconds for the average. These counters do not measure end-to-end
 latency, physical audio output or the resolution of the XR window.
+
+## Latency measurement
+
+Use the receiver APK above and one USB-connected Android device. Launch
+a fresh instance of AURA Receiver first, then run on the Mac
+
+```sh
+python3 -B Tests/Android/latency.py results --seconds 95
+```
+
+Choose a new folder for each run. Use Find IP if needed, then leave the
+queue selection unchanged. Keep the output at 48 kHz. The audio contains
+quiet pulses, so the on-screen frequency estimate will change. Stop the
+app between runs. To recalculate, use
+`python3 -B Tests/Android/latency.py results --report-only`.
+
+The sender paces frames at 60 Hz, stamps each NDI send call separately
+and identifies video frames by metadata. Every sixth frame carries the
+same 16-bit ID in stereo PCM. The right channel clocks the left channel's
+sign bits. The first pulse identifies the beginning of the audio packet.
+USB carries logs and clock probes only. The script temporarily reverses
+device TCP port 38672 to a loopback server on the Mac. Each two-second
+window contributes the fastest clock exchange. Interpolation between
+midpoints compensates for clock drift. Link asymmetry introduces timing
+uncertainty. The paired A/V comparison cancels the common clock offset.
+
+After five seconds of warm-up the report covers up to 60 seconds.
+Missing IDs remain blank in latency.csv. All delay columns are in ms.
+
+- video_ms ends in LateUpdate after the decoder submits the texture.
+- audio_callback_ms ends when the DSP meter receives the marked block.
+- audio_sample_ms adds the marker's sample position within that block.
+- audio_minus_video_ms compares matching IDs from a common send origin.
+  Positive values indicate later audio. send_gap_ms is the interval
+  between the two host send calls.
+
+These measurements exclude display scanout and downstream audio playback.

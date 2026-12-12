@@ -4,12 +4,15 @@ using UnityEngine;
 // Place after NdiAudioOutput to measure the signal delivered to the mixer.
 public sealed class AuraAudioMeter : MonoBehaviour
 {
+    internal readonly AuraLatency latency = new AuraLatency();
+
     int _frames, _silentBlocks, _blocks, _left, _right;
     float _lastLeft, _lastRight;
 
     void OnAudioFilterRead(float[] data, int channels)
     {
         if (channels < 2) return;
+        latency.Audio(data, channels);
         int left = 0, right = 0;
         float peak = 0;
         for (var i = 0; i < data.Length; i += channels)

@@ -31,7 +31,7 @@ class Audio(c.Structure):
     ]
 
 
-def run(seconds):
+def run(seconds, timing=None):
     root = Path(__file__).resolve().parents[2]
     sdk = c.CDLL(str(root / "Packages/jp.keijiro.klak.ndi/Plugin/macOS/libndi.dylib"))
 
@@ -65,19 +65,40 @@ def run(seconds):
                for buf in pcm]
     if not init():
         raise RuntimeError("NDI initialization failed")
-    sender = create(Settings(b"KlakNDI-AURA-1080p60", None, True, False))
+    sender = create(Settings(b"KlakNDI-AURA-1080p60", None, timing is None, False))
     try:
         if not sender:
             raise RuntimeError("NDI sender creation failed")
         start = time.monotonic()
+        marked = (c.c_float * 1600)()
+        probe = Audio(48000, 2, 800, auto, c.addressof(marked), 3200, None, 0)
         for i in range(seconds * 60):
             x = i % 120 * 8
             marker = (bytes([128, 16, 128, 16]) * x +
                       bytes([128, 235, 128, 235]) * 8 +
                       bytes([128, 16, 128, 16]) * (952 - x))
             c.memmove(base + 3840 * 850, marker * 130, 3840 * 130)
+            packet = packets[i % 3]
+            if timing is not None:
+                # Marker every 100 ms. A pulse on the right clocks each bit.
+                if i % 6 == 0:
+                    c.memmove(marked, pcm[i % 3], c.sizeof(marked))
+                    for bit in range(16):
+                        sign = 1 if i & (1 << (15 - bit)) else -1
+                        for j in range(bit * 24, bit * 24 + 12):
+                            marked[j] = sign * 0.03
+                            marked[800 + j] = 0.04
+                    packet = probe
+                frame.metadata = f'<aura id="{i}"/>'.encode()
+                # Pace before timestamping so NDI's clock wait isn't counted.
+                time.sleep(max(0, start + i / 60 - time.monotonic()))
+                v = time.monotonic_ns() // 1000
             video(sender, frame)
-            audio(sender, packets[i % 3])
+            if timing is not None:
+                a = time.monotonic_ns() // 1000
+            audio(sender, packet)
+            if timing is not None:
+                timing.write(f"S {i} {v} {a}\n")
             if (i + 1) % 300 == 0:
                 print(f"{i+1} frames in {time.monotonic()-start:.2f}s, "
                       f"receivers={clients(sender, 0)}", flush=True)

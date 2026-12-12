@@ -13,6 +13,7 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
     DropdownField _sources;
     Label _stats;
     int _frames, _previousTarget;
+    ulong _lastVideo;
     ulong _decoded, _skipped;
     double _start, _nextScan;
     bool _autoSelect = true;
@@ -94,10 +95,20 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
                   $"gpu={SystemInfo.graphicsDeviceName} api={SystemInfo.graphicsDeviceType}");
     }
 
-    void OnDisable() => Application.targetFrameRate = _previousTarget;
+    void OnDisable()
+    {
+        _meter?.latency.Stop();
+        Application.targetFrameRate = _previousTarget;
+    }
 
     void LateUpdate()
     {
+        if (_receiver.decodedFrameCount != _lastVideo)
+        {
+            _lastVideo = _receiver.decodedFrameCount;
+            _meter.latency.Video(_receiver.metadata);
+        }
+        _meter.latency.Flush();
         var now = Time.realtimeSinceStartupAsDouble;
         if (now >= _nextScan)
         {

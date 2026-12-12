@@ -116,6 +116,18 @@ sealed class FormatConverter : IDisposable
 
     #region Decoder implementation
 
+    // The decoder uploads a full frame on every dispatch. On Apple silicon
+    // the CPU and GPU share memory, so favor CPU writes for this buffer.
+    static ComputeBuffer CreateDecoderInput(int count)
+    {
+        #if UNITY_EDITOR_OSX || (UNITY_STANDALONE_OSX && !UNITY_EDITOR)
+        if (Util.UsingMetal && SystemInfo.graphicsDeviceVendor == "Apple")
+            return new ComputeBuffer(count, 4, ComputeBufferType.Default,
+                                     ComputeBufferMode.Dynamic);
+        #endif
+        return new ComputeBuffer(count, 4);
+    }
+
     ComputeBuffer _decoderInput;
     RenderTexture _decoderOutput;
 
@@ -140,7 +152,7 @@ sealed class FormatConverter : IDisposable
 
         // Input buffer allocation
         if (_decoderInput == null)
-            _decoderInput = new ComputeBuffer(dataCount, 4);
+            _decoderInput = CreateDecoderInput(dataCount);
 
         // Output buffer allocation
         if (_decoderOutput == null)

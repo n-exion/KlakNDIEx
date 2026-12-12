@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Changed
 
 - Skip queued video frames before decoding to reduce latency under load.
+- Optimize video uploads on Apple silicon Macs using Metal.
+- Copy aligned stereo audio blocks directly when resampling is unnecessary.
 
 ## [2.1.6] - 2025-12-07
 

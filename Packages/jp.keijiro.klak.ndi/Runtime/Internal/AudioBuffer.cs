@@ -100,6 +100,18 @@ sealed class AudioBuffer
         }
 
         _playing = true;
+        // With aligned stereo samples the ring already has Unity's layout.
+        // Keep the read index private until both sides of a wrap are copied.
+        if (channels == 2 && step == 1 && _phase == 0)
+        {
+            var first = Math.Min(frames, _capacity - read);
+            Array.Copy(_samples, read * 2, data, 0, first * 2);
+            if (first < frames)
+                Array.Copy(_samples, 0, data, first * 2, (frames - first) * 2);
+            _read = (read + frames) % _capacity;
+            return;
+        }
+
         for (var i = 0; i < frames; i++)
         {
             var next = (read + 1) % _capacity;

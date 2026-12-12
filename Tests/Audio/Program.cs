@@ -31,6 +31,32 @@ static class Program
         }
     }
 
+    static void CheckStereoWrap(AudioFrame frame, float[] samples, int stride)
+    {
+        var buffer = new AudioBuffer(frame);
+        var output = new float[frame.Samples * 2];
+        // The 14,401-frame ring wraps mid-block. Distinct values catch
+        // channel swaps and offsets on either side of the split copy.
+        for (var block = 0; block < 70; block++)
+        {
+            for (var i = 0; i < frame.Samples; i++)
+            {
+                var value = block * frame.Samples + i + 1;
+                samples[i] = value;
+                samples[stride + i] = -value;
+            }
+            buffer.Write(frame);
+            if (block < 5) continue;
+            buffer.Read(output, 2, 48000);
+            for (var i = 0; i < frame.Samples; i++)
+            {
+                var expected = (block - 5) * frame.Samples + i + 1;
+                Check(output[i * 2] == expected && output[i * 2 + 1] == -expected,
+                      "Stereo continuity across ring wrap");
+            }
+        }
+    }
+
     static unsafe void Main()
     {
         CaptureChecks.Run(false);
@@ -49,6 +75,7 @@ static class Program
             bad.ChannelStrideInBytes = 4;
             Check(!AudioBuffer.IsValid(bad), "Reject overlapping planes");
 
+            CheckStereoWrap(frame, samples, stride);
             var buffer = new AudioBuffer(frame);
             var output = new float[960];
             Array.Fill(samples, 0.25f, 0, stride);

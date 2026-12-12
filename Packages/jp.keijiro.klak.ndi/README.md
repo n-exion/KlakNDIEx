@@ -52,9 +52,8 @@ Known Issues and Limitations
 - Dimensions of frame images should be multiples of 16x8. This limitation causes
   glitches on several mobile devices when using the Game View capture method.
 
-- KlakNDI doesn't support audio streaming. There are several technical
-  difficulties to implement without perceptible noise or delay, so there are no
-  plans to implement it.
+- Audio is receive-only. Audio and video are buffered independently, so
+  sample-accurate A/V synchronization is not guaranteed.
 
 How To Install
 --------------
@@ -109,6 +108,24 @@ texture asset.
 renderer.
 
 You can extract metadata using the C# `.metadata` property.
+
+When video falls behind, the receiver polls up to ten times per update and
+decodes only the newest video frame it found.
+
+Receiving Audio
+---------------
+
+Add **Ndi Audio Output** (`NdiAudioOutput`) to the same GameObject as the
+receiver. Use a dedicated Audio Source with no clip and an active Audio
+Listener in the scene. Enter Play mode and select an NDI source with audio.
+Use the Audio Source to control volume and routing. Removing or disabling
+Ndi Audio Output stops audio capture and reconnects the video receiver.
+
+Mono input plays on both front channels. For multichannel input, only the
+first two channels are used. Mono output averages the pair. Playback starts
+after at least 50 ms of audio has accumulated. The resampler targets 70 ms
+of buffered audio and adjusts speed by up to 2% to compensate for clock
+drift. If the 300 ms buffer overflows, playback restarts with fresh audio.
 
 Tips for Scripting
 ------------------

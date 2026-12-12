@@ -68,6 +68,18 @@ public struct VideoFrame
     public long Timestamp;
 }
 
+// Planar float audio (equivalent to NDIlib_audio_frame_v2_t)
+[StructLayout(LayoutKind.Sequential)]
+internal struct AudioFrame
+{
+    public int SampleRate, Channels, Samples;
+    public long Timecode;
+    public IntPtr Data;
+    public int ChannelStrideInBytes;
+    public IntPtr Metadata;
+    public long Timestamp;
+}
+
 // Tally data structure (equivalent to NDIlib_tally_t)
 [StructLayout(LayoutKind.Sequential)]
 public struct Tally

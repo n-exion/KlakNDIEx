@@ -1,4 +1,5 @@
 // Run with dotnet run --project Tests/Audio
+// CSV experiment: dotnet run --project Tests/Audio -- --simulate
 using System;
 using Klak.Ndi;
 using Klak.Ndi.Interop;
@@ -57,8 +58,121 @@ static class Program
         }
     }
 
-    static unsafe void Main()
+    static void CheckAdaptive(AudioFrame frame)
     {
+        var buffer = new AudioBuffer(frame);
+        var output = new float[960];
+        void Read(bool playing, bool adaptive = true)
+        {
+            Array.Clear(output);
+            buffer.Read(output, 2, 48000, 25, adaptive);
+            Check(output[0] == (playing ? 0.25f : 0) &&
+                  output[^1] == (playing ? 0.75f : 0), "Adaptive stereo output");
+        }
+
+        // Waiting at startup is not starvation.
+        buffer.Write(frame);
+        buffer.Write(frame);
+        for (var i = 0; i < 150; i++) Read(false);
+        Check(buffer.TargetMs == 25, "Adaptive floor during startup");
+        buffer.Write(frame);
+        Read(true);
+        Read(true);
+        Read(false); // No more packets and insufficient interpolation room.
+        for (var i = 0; i < 3; i++) buffer.Write(frame);
+        Read(false);
+        Check(buffer.TargetMs == 40, "Raise reserve after starvation");
+        buffer.Write(frame);
+        Read(true);
+        for (var i = 0; i < 100; i++)
+        {
+            buffer.Write(frame);
+            Read(true);
+        }
+        Check(buffer.TargetMs == 38, "Slow recovery after a stable second");
+        buffer.Write(frame);
+        Read(true, false);
+        Check(buffer.TargetMs == 25, "Disabling adaptation drops its reserve");
+
+        // A short gap leaves 60 samples of headroom without an underrun.
+        buffer = new AudioBuffer(frame);
+        frame.Samples = 500;
+        for (var i = 0; i < 3; i++) buffer.Write(frame);
+        for (var i = 0; i < 3; i++) Read(true);
+        frame.Samples = 480;
+        for (var i = 0; i < 98; i++)
+        {
+            buffer.Write(frame);
+            Read(true);
+        }
+        Check(buffer.TargetMs == 30, "Raise reserve after a near miss");
+    }
+
+    // Virtual time in 48 kHz samples. Deliver one 800-sample packet per
+    // 60 Hz video frame. Every two seconds, hold a packet and any later
+    // arrivals until the spike ends, then release them in order.
+    static unsafe void Simulate(int spikeMs, int floorMs, int dsp, bool adaptive)
+    {
+        const int rate = 48000, packet = rate / 60;
+        var samples = new float[packet * 2];
+        var output = new float[dsp * 2];
+        int sent = 0, next = 0, silent = 0, played = 0;
+        double delay = 0;
+        fixed (float* ptr = samples)
+        {
+            var frame = new AudioFrame
+            {
+                SampleRate = rate, Channels = 2, Samples = packet,
+                Data = (IntPtr)ptr, ChannelStrideInBytes = packet * sizeof(float)
+            };
+            var buffer = new AudioBuffer(frame);
+            for (var now = 0; now < rate * 60; now += dsp)
+            {
+                while (next <= now)
+                {
+                    // The left channel is a sample counter. Reserve zero for silence.
+                    for (var i = 0; i < packet; i++) samples[i] = sent + i + 1;
+                    buffer.Write(frame);
+                    sent += packet;
+                    next = sent + (sent % (2 * rate) == 0 ? spikeMs * rate / 1000 : 0);
+                }
+                Array.Clear(output);
+                buffer.Read(output, 2, rate, floorMs, adaptive);
+                if (now < rate) continue; // Exclude the first second of startup.
+                if (output[0] == 0)
+                {
+                    silent++;
+                    continue;
+                }
+                played++;
+                delay += now - (double)output[0] + 1;
+            }
+        }
+        Check(played > 0, "No audio during simulation");
+        var meanMs = delay * 1000 / (rate * (double)played);
+        var silentMs = silent * 1000.0 * dsp / rate;
+        var mode = adaptive ? "adaptive" : "fixed";
+        Console.WriteLine(FormattableString.Invariant(
+            $"{spikeMs},{floorMs},{dsp},{mode},{meanMs:F2},{silent},{silentMs:F2}"));
+    }
+
+    static unsafe void Main(string[] args)
+    {
+        if (args.Length == 1 && args[0] == "--simulate")
+        {
+            Console.WriteLine("spike_ms,floor_ms,dsp_samples,mode,mean_delay_ms,silent_blocks,silent_ms");
+            foreach (var spike in new[] { 0, 50, 70 })
+            {
+                Simulate(spike, 90, 1024, false);
+                Simulate(spike, 25, 1024, false);
+                Simulate(spike, 25, 512, false);
+                Simulate(spike, 25, 512, true);
+                Simulate(spike, 50, 512, false);
+                Simulate(spike, 50, 512, true);
+            }
+            return;
+        }
+        Check(args.Length == 0, "Expected no arguments or --simulate");
         CaptureChecks.Run(false);
         CaptureChecks.Run(true);
         const int stride = 512;
@@ -80,6 +194,7 @@ static class Program
             var output = new float[960];
             Array.Fill(samples, 0.25f, 0, stride);
             Array.Fill(samples, 0.75f, stride, stride);
+            CheckAdaptive(frame);
             var wifi = new AudioBuffer(frame);
             for (var i = 0; i < 8; i++) wifi.Write(frame);
             wifi.Read(output, 2, 48000, 90);

@@ -28,7 +28,11 @@ public sealed class AuraAudioMeter : MonoBehaviour
         Interlocked.Add(ref _frames, data.Length / channels);
         Interlocked.Add(ref _left, left);
         Interlocked.Add(ref _right, right);
-        if (peak < 0.000001f) Interlocked.Increment(ref _silentBlocks);
+        if (peak < 0.000001f)
+        {
+            Interlocked.Increment(ref _silentBlocks);
+            latency.Silence(data.Length / channels);
+        }
         Interlocked.Increment(ref _blocks);
     }
 

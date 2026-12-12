@@ -15,6 +15,9 @@ sealed class AudioBuffer
     // DSP thread only
     bool _playing;
     double _phase, _speed = 1;
+    int _reserveMs, _windowFrames, _lowWater = int.MaxValue;
+    volatile int _targetMs;
+    public int TargetMs => _targetMs;
 
     public static bool IsValid(in AudioFrame frame)
       => frame.Data != IntPtr.Zero && frame.Channels > 0 &&
@@ -63,10 +66,26 @@ sealed class AudioBuffer
         _playing = false;
         _speed = 1;
         _phase = 0;
+        _windowFrames = 0;
+        _lowWater = int.MaxValue;
+    }
+
+    // Track the least audio left after a DSP block over one second. Short
+    // bursts can raise average occupancy while still nearly starving the DSP.
+    void Adapt(int remaining, int frames, int rate)
+    {
+        _lowWater = Math.Min(_lowWater, remaining);
+        _windowFrames += frames;
+        if (_windowFrames < rate) return;
+        if (_lowWater < _rate * 4 / 1000) _reserveMs += 5;
+        else if (_lowWater > _rate * 12 / 1000) _reserveMs = Math.Max(0, _reserveMs - 2);
+        _windowFrames = 0;
+        _lowWater = int.MaxValue;
     }
 
     // The caller supplies silence for unused channels and underruns.
-    public void Read(float[] data, int channels, int rate, int preRollMs = 50)
+    public void Read(float[] data, int channels, int rate, int preRollMs = 50,
+                     bool adaptive = false)
     {
         if (channels <= 0 || rate <= 0) return;
         if (_overflow)
@@ -74,6 +93,7 @@ sealed class AudioBuffer
             // After a DSP pause, discard stale audio and prime from live input.
             _read = _write;
             _overflow = false;
+            _reserveMs = 0;
             ResetPlayback();
             return;
         }
@@ -83,18 +103,33 @@ sealed class AudioBuffer
         var blockSamples = (double)frames * _rate / rate;
         // Leave room for interpolation even when one block exceeds the pre-roll.
         // Until playback starts, an incomplete block is not an underrun.
-        var preRollSamples = _rate * Math.Clamp(preRollMs, 10, 200) / 1000;
+        var floorMs = Math.Clamp(preRollMs, 10, 200);
+        if (!adaptive)
+        {
+            _reserveMs = _windowFrames = 0;
+            _lowWater = int.MaxValue;
+        }
+        else if (_playing)
+        {
+            Adapt(count - (int)Math.Ceiling(blockSamples), frames, rate);
+        }
+        _reserveMs = Math.Min(_reserveMs, Math.Min(65, 200 - floorMs));
+        var preRollSamples = _rate * (floorMs + _reserveMs) / 1000;
         var minimum = Math.Max(preRollSamples, (int)Math.Ceiling(blockSamples) + 2);
+        _targetMs = (int)Math.Ceiling(1000.0 * minimum / _rate);
         if (!_playing && count < minimum) return;
 
-        // Keep the 40 ms deadband above the minimum so a large block alone
-        // never causes the resampler to speed up and drain its own pre-roll.
+        // Allow one 60 Hz packet of jitter in adaptive mode. Limit changes
+        // to 1% and slew smoothly so a single late packet has little effect.
         var surplus = (double)(count - minimum) / _rate;
-        var target = surplus > 0.04 ? 1.02 : surplus < 0 ? 0.98 : 1;
+        var target = adaptive
+          ? (surplus > 0.017 ? 1.01 : surplus < 0 ? 0.99 : 1)
+          : (surplus > 0.04 ? 1.02 : surplus < 0 ? 0.98 : 1);
         _speed += (target - _speed) * 0.05;
         var step = _speed * _rate / rate;
         if (count < (int)(_phase + frames * step) + 2)
         {
+            if (adaptive) _reserveMs += 15;
             _read = (read + count) % _capacity;
             ResetPlayback();
             return;

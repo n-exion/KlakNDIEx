@@ -88,7 +88,13 @@ def report(folder, warmup=5, duration=60):
     if len(anchors) < 2:
         raise ValueError("Insufficient USB clock samples")
     video, audio = {}, {}
+    silent, configs = [], []
     for line in (folder / "device.log").read_text().splitlines():
+        if line.startswith("AURAT Silent "):
+            silent.append(tuple(map(int, line.split()[2:])))
+        if line.startswith("AURAT Config "):
+            parts = line.split()
+            configs.append((int(parts[2]), dict(kv.split("=") for kv in parts[3:])))
         m = re.search(r"AURAT ([VA]) (\d+) (\d+)(?: (\d+))?", line)
         if not m:
             continue
@@ -105,6 +111,16 @@ def report(folder, warmup=5, duration=60):
     finish = min(anchors[-1][1], sent[-1][1], begin + duration * 1e6)
     if finish <= begin:
         raise ValueError("No usable post-warmup interval")
+    # Measure silent DSP time over the same wall-clock window as the sends.
+    def device_time(t):
+        for (_, t0, d0), (_, t1, d1) in zip(anchors, anchors[1:]):
+            if t0 <= t <= t1:
+                return t + d0 + (d1 - d0) * (t - t0) / (t1 - t0)
+        raise ValueError("Missing clock calibration")
+
+    start_us, end_us = device_time(begin), device_time(finish)
+    settings = [cfg for t, cfg in configs if start_us <= t < end_us]
+    silence = [frames for t, frames in silent if start_us <= t < end_us]
     series = [[] for _ in range(4)]
     pos = 0
     expected = markers = 0
@@ -144,12 +160,32 @@ def report(folder, warmup=5, duration=60):
     print(f"{length:.3f}s, {len(series[0])}/{expected} frames, "
           f"{len(series[0])/length:.2f} fps, {len(series[1])}/{markers} markers")
     print(f"Clock anchors {len(anchors)}, worst selected RTT {max(x[0] for x in anchors)/1000:.3f} ms")
+    result = dict(seconds=round(length, 3), fps=round(len(series[0]) / length, 2),
+                  markers=len(series[1]), expected=markers, pairs=len(series[3]),
+                  max_rtt_ms=max(x[0] for x in anchors) / 1000)
+    if settings:
+        for field in ["rate", "dsp", "buffers", "pre", "adaptive"]:
+            distinct = {cfg[field] for cfg in settings}
+            if len(distinct) != 1:
+                raise ValueError(f"{field} changed during recording")
+            result[field] = distinct.pop()
+        if result["rate"] != "48000":
+            raise ValueError("48 kHz audio required")
+        targets = [int(cfg["target"]) for cfg in settings]
+        result.update(target_min=min(targets), target_max=max(targets),
+                      silent_blocks=len(silence), silent_ms=round(sum(silence) / 48, 2))
+        print(f"DSP {result['dsp']} pre {result['pre']} adaptive {result['adaptive']} "
+              f"target {min(targets)}-{max(targets)} ms, silent {len(silence)} blocks "
+              f"({result['silent_ms']} ms)")
     for name, values in zip(("Video", "Audio callback", "Audio sample", "A-V"), series):
         if len(values) < 2:
             raise ValueError(f"Insufficient {name} samples")
         p95 = statistics.quantiles(values, n=100, method="inclusive")[94]
+        result[name + "_median_ms"] = round(statistics.median(values), 2)
+        result[name + "_p95_ms"] = round(p95, 2)
         print(f"{name} n={len(values)} median={statistics.median(values):.2f} "
               f"p95={p95:.2f} mean={statistics.mean(values):.2f} ms")
+    return result
 
 
 if __name__ == "__main__":

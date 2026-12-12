@@ -70,3 +70,46 @@ Missing IDs remain blank in latency.csv. All delay columns are in ms.
   between the two host send calls.
 
 These measurements exclude display scanout and downstream audio playback.
+
+## Compare audio strategies
+
+Build and install the APK, connect one AURA over USB and put the Mac and
+headset on the same LAN. Supply the Mac's LAN IPv4 address. For example,
+if the Mac uses en0, run from the repository root
+
+```sh
+python3 -B Tests/Android/compare_audio.py results-audio "$(ipconfig getifaddr en0)" baseline short small adaptive
+```
+
+Use a new output folder. The script starts and stops the sample app for
+each trial and checks the effective settings reported by Unity. Each run
+includes discovery and warm-up before a measurement window of up to 60 s.
+Check the recorded duration and marker count in summary.csv. To repeat
+trials, list the profiles again, ideally in reverse order.
+
+| Profile | Minimum (ms) | DSP frames | Adaptive |
+| --- | ---: | ---: | --- |
+| baseline | 90 | 1024 | off |
+| short | 25 | 1024 | off |
+| small | 25 | 512 | off |
+| adaptive | 25 | 512 | on |
+| medium | 50 | 512 | off |
+| balanced | 50 | 512 | on |
+
+Queue 4, 48 kHz stereo and the 1080p60 source stay constant.
+The APK accepts Android intent extras auraHost (IPv4 string), auraPreRoll
+(int), auraDSP (int, 256/512/1024), and auraAdaptive (boolean). They
+apply only to this launch. The default launch uses the baseline profile.
+
+Target min/max are snapshots taken every two seconds. Silent time is
+the sum of all-zero DSP block durations inside the measurement window
+during the continuous test tone. This metric misses partial blocks and
+artifacts occurring downstream. The A/V comparison uses matched IDs only.
+
+To isolate buffer behavior from Wi-Fi changes, run the deterministic
+simulation with `dotnet run --project Tests/Audio -- --simulate`. It uses
+the same six settings at 48 kHz with 800-sample packets. Every two seconds
+it holds incoming audio for 0, 50 or 70 ms and then releases the backlog
+in order. Reported delays are means for the first sample of each nonsilent
+block over the last 59 seconds of a 60-second simulation. They exclude
+NDI transport, the Unity mixer and the device output path.

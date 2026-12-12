@@ -22,15 +22,34 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
     {
         _previousTarget = Application.targetFrameRate;
         Application.targetFrameRate = 72;
+        // Launch options for repeatable trials, scoped to this sample APK.
+        var preRoll = 90;
+        var dsp = 1024;
+        var adaptive = false;
+        string address = null;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+        using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+        using (var intent = activity.Call<AndroidJavaObject>("getIntent"))
+        {
+            preRoll = intent.Call<int>("getIntExtra", "auraPreRoll", preRoll);
+            dsp = intent.Call<int>("getIntExtra", "auraDSP", dsp);
+            adaptive = intent.Call<bool>("getBooleanExtra", "auraAdaptive", false);
+            address = intent.Call<string>("getStringExtra", "auraHost");
+        }
+#endif
+        if (dsp != 256 && dsp != 512 && dsp != 1024) dsp = 1024;
         var config = AudioSettings.GetConfiguration();
-        if (config.sampleRate != 48000)
+        if (config.sampleRate != 48000 || config.dspBufferSize != dsp)
         {
             config.sampleRate = 48000;
-            AudioSettings.Reset(config);
+            config.dspBufferSize = dsp;
+            if (!AudioSettings.Reset(config)) Debug.LogWarning("AURA audio reset failed");
         }
         _receiver = GetComponent<NdiReceiver>();
         _receiver.videoQueueTolerance = 4;
-        _receiver.audioPreRollMs = 90;
+        _receiver.audioPreRollMs = preRoll;
+        _receiver.adaptiveAudioBuffer = adaptive;
         _meter = GetComponent<AuraAudioMeter>();
         var root = GetComponent<UIDocument>().rootVisualElement;
         root.Clear();
@@ -55,6 +74,12 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
         var host = new TextField { maxLength = 15 };
         host.style.width = 240;
         host.style.fontSize = 22;
+        if (IPAddress.TryParse(address, out var hint) &&
+            hint.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            host.value = hint.ToString();
+            NdiFinder.SetExtraAddress(hint);
+        }
         bar.Add(host);
         var find = new Button(() =>
         {
@@ -131,6 +156,8 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
         var decoded = _receiver.decodedFrameCount - _decoded;
         var skipped = _receiver.skippedFrameCount - _skipped;
         _stats.text = $"{size}    App {_frames / elapsed:F1} fps    Video {decoded / elapsed:F1} fps    {_meter.Sample()}";
+        AudioSettings.GetDSPBufferSize(out var block, out var buffers);
+        Debug.Log($"AURAT Config {AuraLatency.Now} rate={AudioSettings.outputSampleRate} dsp={block} buffers={buffers} pre={_receiver.audioPreRollMs} adaptive={_receiver.adaptiveAudioBuffer} target={_receiver.audioTargetMs}");
         Debug.Log($"AURA {_stats.text}    dt={elapsed:F3} frames={_frames} decoded={decoded} skipped={skipped} queue={_receiver.videoQueueTolerance}");
         _decoded = _receiver.decodedFrameCount;
         _skipped = _receiver.skippedFrameCount;

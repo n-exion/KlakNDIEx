@@ -85,11 +85,21 @@ sealed class AuraLatency
             if (_high != 6 || _bits >= 16) continue;
             _id = (_id << 1) | (data[i] > 0 ? 1 : 0);
             if (++_bits != 16) continue;
-            int next = (_write + 1) % _markers.Length;
-            if (next == _read) continue;
-            _markers[_write] = new Marker { id = _id, stamp = _stamp, offset = _offset };
-            _write = next;
+            Enqueue(_id, _stamp, _offset);
         }
+    }
+
+    public void Silence(int frames)
+    {
+        if (_active) Enqueue(-1, Now, frames);
+    }
+
+    void Enqueue(int id, long stamp, int offset)
+    {
+        int next = (_write + 1) % _markers.Length;
+        if (next == _read) return;
+        _markers[_write] = new Marker { id = id, stamp = stamp, offset = offset };
+        _write = next;
     }
 
     public void Flush()
@@ -98,7 +108,10 @@ sealed class AuraLatency
         {
             var m = _markers[_read];
             _read = (_read + 1) % _markers.Length;
-            UnityEngine.Debug.Log($"AURAT A {m.id} {m.stamp} {m.offset}");
+            if (m.id < 0)
+                UnityEngine.Debug.Log($"AURAT Silent {m.stamp} {m.offset}");
+            else
+                UnityEngine.Debug.Log($"AURAT A {m.id} {m.stamp} {m.offset}");
         }
     }
 }

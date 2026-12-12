@@ -77,7 +77,7 @@ public sealed partial class NdiReceiver : MonoBehaviour
     }
 
     internal void ReadAudio(float[] data, int channels, int rate)
-      => _audio?.Read(data, channels, rate, audioPreRollMs);
+      => _audio?.Read(data, channels, rate, audioPreRollMs, adaptiveAudioBuffer);
 
     #endregion
 

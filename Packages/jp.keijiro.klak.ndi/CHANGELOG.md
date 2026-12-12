@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 
+- Optional adaptive audio buffering with a configurable minimum and a
+  live target readout. The fixed pre-roll remains the default.
+- Paired audio/video timing and repeatable Android audio trials.
 - Runtime controls for video queue tolerance and audio pre-roll, decoded
   and skipped frame counters, and IP-assisted source discovery.
 - Android receiver sample and macOS 1080p60 stereo test sender.

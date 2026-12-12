@@ -20,8 +20,10 @@ sealed class AudioCapture
         _worker.Start();
     }
 
-    public void Read(float[] data, int channels, int rate, int preRollMs)
-      => _buffer?.Read(data, channels, rate, preRollMs);
+    public int TargetMs => _buffer?.TargetMs ?? 0;
+
+    public void Read(float[] data, int channels, int rate, int preRollMs, bool adaptive)
+      => _buffer?.Read(data, channels, rate, preRollMs, adaptive);
 
     // The main thread has finished using the shared video/audio handle.
     public void StopAndDisposeReceiver()

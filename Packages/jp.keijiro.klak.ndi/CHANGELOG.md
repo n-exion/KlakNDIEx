@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 
+- Opt-in Android low-latency Wi-Fi lock for foreground playback.
+- AURA audio parameter search with a separate validation pass and an
+  optional network adapter selection for the test sender.
 - Optional adaptive audio buffering with a configurable minimum and a
   live target readout. The fixed pre-roll remains the default.
 - Paired audio/video timing and repeatable Android audio trials.

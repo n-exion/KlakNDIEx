@@ -8,6 +8,8 @@ using UnityEngine.UIElements;
 public sealed class AuraReceiverMonitor : MonoBehaviour
 {
     NdiReceiver _receiver;
+    NdiLowLatencyWifi _wifi;
+    bool _requestWifi;
     AuraAudioMeter _meter;
     Image _preview;
     DropdownField _sources;
@@ -35,6 +37,7 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
             preRoll = intent.Call<int>("getIntExtra", "auraPreRoll", preRoll);
             dsp = intent.Call<int>("getIntExtra", "auraDSP", dsp);
             adaptive = intent.Call<bool>("getBooleanExtra", "auraAdaptive", false);
+            _requestWifi = intent.Call<bool>("getBooleanExtra", "auraWifi", false);
             address = intent.Call<string>("getStringExtra", "auraHost");
         }
 #endif
@@ -50,6 +53,7 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
         _receiver.videoQueueTolerance = 4;
         _receiver.audioPreRollMs = preRoll;
         _receiver.adaptiveAudioBuffer = adaptive;
+        if (_requestWifi) _wifi = new NdiLowLatencyWifi();
         _meter = GetComponent<AuraAudioMeter>();
         var root = GetComponent<UIDocument>().rootVisualElement;
         root.Clear();
@@ -120,8 +124,21 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
                   $"gpu={SystemInfo.graphicsDeviceName} api={SystemInfo.graphicsDeviceType}");
     }
 
+    void OnApplicationPause(bool paused)
+    {
+        if (!isActiveAndEnabled || !_requestWifi) return;
+        if (paused)
+        {
+            _wifi?.Dispose();
+            _wifi = null;
+        }
+        else if (_wifi == null) _wifi = new NdiLowLatencyWifi();
+    }
+
     void OnDisable()
     {
+        _wifi?.Dispose();
+        _wifi = null;
         _meter?.latency.Stop();
         Application.targetFrameRate = _previousTarget;
     }
@@ -157,7 +174,7 @@ public sealed class AuraReceiverMonitor : MonoBehaviour
         var skipped = _receiver.skippedFrameCount - _skipped;
         _stats.text = $"{size}    App {_frames / elapsed:F1} fps    Video {decoded / elapsed:F1} fps    {_meter.Sample()}";
         AudioSettings.GetDSPBufferSize(out var block, out var buffers);
-        Debug.Log($"AURAT Config {AuraLatency.Now} rate={AudioSettings.outputSampleRate} dsp={block} buffers={buffers} pre={_receiver.audioPreRollMs} adaptive={_receiver.adaptiveAudioBuffer} target={_receiver.audioTargetMs}");
+        Debug.Log($"AURAT Config {AuraLatency.Now} rate={AudioSettings.outputSampleRate} dsp={block} buffers={buffers} pre={_receiver.audioPreRollMs} adaptive={_receiver.adaptiveAudioBuffer} target={_receiver.audioTargetMs} wifi={_wifi?.isHeld == true}");
         Debug.Log($"AURA {_stats.text}    dt={elapsed:F3} frames={_frames} decoded={decoded} skipped={skipped} queue={_receiver.videoQueueTolerance}");
         _decoded = _receiver.decodedFrameCount;
         _skipped = _receiver.skippedFrameCount;

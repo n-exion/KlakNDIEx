@@ -164,7 +164,10 @@ def report(folder, warmup=5, duration=60):
                   markers=len(series[1]), expected=markers, pairs=len(series[3]),
                   max_rtt_ms=max(x[0] for x in anchors) / 1000)
     if settings:
-        for field in ["rate", "dsp", "buffers", "pre", "adaptive"]:
+        fields = ["rate", "dsp", "buffers", "pre", "adaptive"]
+        if "wifi" in settings[0]:
+            fields.append("wifi")
+        for field in fields:
             distinct = {cfg[field] for cfg in settings}
             if len(distinct) != 1:
                 raise ValueError(f"{field} changed during recording")
@@ -174,7 +177,7 @@ def report(folder, warmup=5, duration=60):
         targets = [int(cfg["target"]) for cfg in settings]
         result.update(target_min=min(targets), target_max=max(targets),
                       silent_blocks=len(silence), silent_ms=round(sum(silence) / 48, 2))
-        print(f"DSP {result['dsp']} pre {result['pre']} adaptive {result['adaptive']} "
+        print(f"Wi-Fi lock {result.get('wifi', 'n/a')} DSP {result['dsp']} pre {result['pre']} adaptive {result['adaptive']} "
               f"target {min(targets)}-{max(targets)} ms, silent {len(silence)} blocks "
               f"({result['silent_ms']} ms)")
     for name, values in zip(("Video", "Audio callback", "Audio sample", "A-V"), series):

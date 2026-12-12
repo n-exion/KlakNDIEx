@@ -138,6 +138,15 @@ corrections in this mode are limited to 1% and may affect pitch.
 minimum, or zero before the first read. This value excludes transport
 and output latency. Start with a conservative minimum on unreliable links.
 
+On Android 10 or newer, you can optionally create a
+`Klak.Ndi.NdiLowLatencyWifi` on the main thread for the lifetime of a
+foreground playback session. Add `android.permission.WAKE_LOCK` to your
+app manifest and call `Dispose()` when playback stops or the app pauses.
+`isHeld` reports lock acquisition, not whether network latency improved.
+The lock may cost battery life or throughput, so measure on the actual
+device. On other platforms this class is a no-op. See the
+[Android Wi-Fi API](https://developer.android.com/reference/android/net/wifi/WifiManager#WIFI_MODE_FULL_LOW_LATENCY).
+
 Tips for Scripting
 ------------------
 

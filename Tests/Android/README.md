@@ -95,10 +95,14 @@ trials, list the profiles again, ideally in reverse order.
 | adaptive | 25 | 512 | on |
 | medium | 50 | 512 | off |
 | balanced | 50 | 512 | on |
+| compact | 25 | 256 | on |
+| lean | 15 | 256 | on |
+| fast | 15 | 256 | off |
+| moderate | 35 | 256 | off |
 
 Queue 4, 48 kHz stereo and the 1080p60 source stay constant.
 The APK accepts Android intent extras auraHost (IPv4 string), auraPreRoll
-(int), auraDSP (int, 256/512/1024), and auraAdaptive (boolean). They
+(int), auraDSP (int, 256/512/1024), auraAdaptive and auraWifi (booleans). They
 apply only to this launch. The default launch uses the baseline profile.
 
 Target min/max are snapshots taken every two seconds. Silent time is
@@ -108,8 +112,75 @@ artifacts occurring downstream. The A/V comparison uses matched IDs only.
 
 To isolate buffer behavior from Wi-Fi changes, run the deterministic
 simulation with `dotnet run --project Tests/Audio -- --simulate`. It uses
-the same six settings at 48 kHz with 800-sample packets. Every two seconds
+the same ten settings at 48 kHz with 800-sample packets. Every two seconds
 it holds incoming audio for 0, 50 or 70 ms and then releases the backlog
 in order. Reported delays are means for the first sample of each nonsilent
 block over the last 59 seconds of a 60-second simulation. They exclude
 NDI transport, the Unity mixer and the device output path.
+
+## Iterative trials
+
+Run `python3 -B Tests/Android/tune_audio.py trials "$(ipconfig getifaddr en0)"`
+to screen profiles in 25-second windows. Use the Mac interface connected
+to the same LAN as the device. The script compares the previous adaptive
+profile with Android low-latency Wi-Fi enabled and disabled. It tests
+smaller DSP blocks, then adjusts pre-roll based on the preceding run.
+Any profile can request the Wi-Fi lock via a `wifi-` prefix in
+compare_audio.py. Verify low-latency mode separately on the device when
+needed. Acquiring a lock alone does not guarantee that the OS activates it.
+
+The screening thresholds are experiment choices. Require at least
+59.5 decoded fps, 99.5% audio markers, 98% matched pairs and no more
+than 2 ms of silent blocks per second. Among eligible challengers the
+script ranks median audio delay first and runs the best challenger and
+the control again for 60 seconds each. Inspect the results before using
+a profile. These scripts leave the default app and package settings intact.
+
+With several active interfaces on the Mac, add `--single-nic` to either
+script to restrict NDI to the specified host address. This runs the sender
+with a temporary [NDI configuration](https://docs.ndi.video/all/developing-with-ndi/sdk/platform-considerations)
+containing only the [adapter selection](https://docs.ndi.video/all/getting-started/white-paper/nic-selection).
+Other custom settings from the user's NDI config are not applied during
+this run. The script restores the environment and removes the temporary
+folder on exit. Compare with the default in a separate process.
+
+### Reproduce the wired-sender comparison
+
+On a Mac with Ethernet on en0, first use the default sender configuration.
+Keep the headset on Wi-Fi for both commands. The second command changes
+only the test sender's NDI configuration and repeats the same profile.
+
+```sh
+python3 -B Tests/Android/compare_audio.py normal "$(ipconfig getifaddr en0)" adaptive
+python3 -B Tests/Android/compare_audio.py wired "$(ipconfig getifaddr en0)" adaptive lean compact --single-nic
+```
+
+For normal playback from another application, select the Ethernet adapter
+in that sender's NDI settings if supported. Entering an address in Find IP
+helps discovery but does not bind media traffic to a single interface.
+Use the following command for the compact sample profile, then select the
+stream from the dropdown. Set auraPreRoll to 15 for the lean profile.
+
+```sh
+adb -d shell am start -S -n com.nexion.klakndi.auratest/com.unity3d.player.UnityPlayerGameActivity \
+  --es auraHost "$(ipconfig getifaddr en0)" --ei auraPreRoll 25 --ei auraDSP 256 \
+  --ez auraAdaptive true --ez auraWifi false
+```
+
+### AURA results, 2026-12-12
+
+Unity 6000.7.0f1, Vulkan, 1080p60 test bars and 48 kHz stereo.
+AURA stayed on Wi-Fi. The Mac had active Ethernet and Wi-Fi adapters
+on the same subnet. The compact profile was held constant for the
+following consecutive 60-second windows. The Android Wi-Fi lock was off.
+
+| Mac sender | Video ms | Audio ms | A−V ms | A−V p95 ms | Silent ms | Decoded frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ethernet only | 13.71 | 33.62 | 22.26 | 29.12 | 0 | 3600/3600 |
+| Default, both adapters | 31.49 | 87.92 | 56.49 | 79.11 | 37.33 | 3597/3600 |
+| Ethernet only | 14.92 | 34.58 | 21.79 | 29.35 | 0 | 3600/3600 |
+
+Video, audio and paired A−V are medians. The lower 15 ms floor on
+Ethernet yielded 33.19 ms median audio delay and 37.33 ms of silence.
+Prefer compact on this setup. Results depend on the source, network and
+output path. Verify on the intended deployment before changing defaults.

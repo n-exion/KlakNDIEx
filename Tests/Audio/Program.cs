@@ -169,6 +169,10 @@ static class Program
                 Simulate(spike, 25, 512, true);
                 Simulate(spike, 50, 512, false);
                 Simulate(spike, 50, 512, true);
+                Simulate(spike, 25, 256, true);
+                Simulate(spike, 15, 256, true);
+                Simulate(spike, 15, 256, false);
+                Simulate(spike, 35, 256, false);
             }
             return;
         }

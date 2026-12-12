@@ -48,6 +48,20 @@ public class Recv : SafeHandleZeroOrMinusOneIsInvalid
       (out VideoFrame video, IntPtr audio, IntPtr metadata, uint timeout)
       => _Capture(this, out video, audio, metadata, timeout);
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct QueueDepth
+    {
+        public int Video, Audio, Metadata;
+    }
+
+    [DllImport(Config.DllName, EntryPoint = "NDIlib_recv_get_queue")]
+    static extern void GetQueue(Recv recv, out QueueDepth queue);
+
+    internal int QueuedVideoFrames
+    {
+        get { GetQueue(this, out var queue); return queue.Video; }
+    }
+
     internal FrameType CaptureAudio(out AudioFrame frame, uint timeout)
       => _CaptureAudio(this, IntPtr.Zero, out frame, IntPtr.Zero, timeout);
 

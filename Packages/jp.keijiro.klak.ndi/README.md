@@ -123,10 +123,33 @@ Ndi Audio Output stops audio capture and reconnects the video receiver.
 
 Mono input plays on both front channels. For multichannel input, only the
 first two channels are used. Mono output averages the pair. Playback starts
-once the buffer holds at least 50 ms and enough samples for one full DSP
-block plus interpolation. The resampler targets 20 ms above that minimum
-and adjusts speed by up to 2% to compensate for clock drift. If the 300 ms
-buffer overflows, playback restarts with fresh audio.
+when the buffered input before a read reaches the larger of the configured
+pre-roll (default 50 ms) and one DSP block plus two interpolation samples.
+Set `receiver.audioPreRollMs` at runtime to choose a pre-roll from 10 to
+200 ms. A small minimum can leave little audio between packets even on
+a stable link. Aligned stereo blocks use direct copies until resampling
+introduces fractional positions. The receiver preserves fractional phase
+to avoid discontinuities. The fixed mode allows a 40 ms margin above that minimum and adjusts
+speed by up to 2% to compensate for clock drift. If the 300 ms buffer
+overflows, playback restarts with fresh audio.
+
+Set `receiver.adaptiveAudioBuffer = true` to adapt to network jitter.
+The receiver raises the target after an underrun or a near miss and
+gradually lowers it during stable playback. The extra reserve is limited
+to 65 ms and the combined pre-roll is capped at 200 ms. Playback speed
+corrections in this mode are limited to 1% and may affect pitch.
+`receiver.audioTargetMs` reports the current target including the DSP
+minimum, or zero before the first read. This value excludes transport
+and output latency. Start with a conservative minimum on unreliable links.
+
+On Android 10 or newer, you can optionally create a
+`Klak.Ndi.NdiLowLatencyWifi` on the main thread for the lifetime of a
+foreground playback session. Add `android.permission.WAKE_LOCK` to your
+app manifest and call `Dispose()` when playback stops or the app pauses.
+`isHeld` reports lock acquisition, not whether network latency improved.
+The lock may cost battery life or throughput, so measure on the actual
+device. On other platforms this class is a no-op. See the
+[Android Wi-Fi API](https://developer.android.com/reference/android/net/wifi/WifiManager#WIFI_MODE_FULL_LOW_LATENCY).
 
 Tips for Scripting
 ------------------

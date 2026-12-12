@@ -4,6 +4,7 @@ Desktop.ini
 *.swp
 
 /Library
+/Build/
 /Logs
 /Recordings
 /Temp

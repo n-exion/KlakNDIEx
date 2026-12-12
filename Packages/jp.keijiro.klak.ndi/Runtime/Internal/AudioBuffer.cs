@@ -15,6 +15,9 @@ sealed class AudioBuffer
     // DSP thread only
     bool _playing;
     double _phase, _speed = 1;
+    int _reserveMs, _windowFrames, _lowWater = int.MaxValue;
+    volatile int _targetMs;
+    public int TargetMs => _targetMs;
 
     public static bool IsValid(in AudioFrame frame)
       => frame.Data != IntPtr.Zero && frame.Channels > 0 &&
@@ -63,43 +66,103 @@ sealed class AudioBuffer
         _playing = false;
         _speed = 1;
         _phase = 0;
+        _windowFrames = 0;
+        _lowWater = int.MaxValue;
+    }
+
+    // Track the least audio left after a DSP block over one second. Short
+    // bursts can raise average occupancy while still nearly starving the DSP.
+    void Adapt(int remaining, int frames, int rate)
+    {
+        _lowWater = Math.Min(_lowWater, remaining);
+        _windowFrames += frames;
+        if (_windowFrames < rate) return;
+        if (_lowWater < _rate * 4 / 1000) _reserveMs += 5;
+        else if (_lowWater > _rate * 12 / 1000) _reserveMs = Math.Max(0, _reserveMs - 2);
+        _windowFrames = 0;
+        _lowWater = int.MaxValue;
+    }
+
+    int UpdateTarget(int floorMs, int blockMinimum)
+    {
+        _reserveMs = Math.Min(_reserveMs, Math.Min(65, 200 - floorMs));
+        var preRoll = _rate * (floorMs + _reserveMs) / 1000;
+        var minimum = Math.Max(preRoll, blockMinimum);
+        _targetMs = (int)Math.Ceiling(1000.0 * minimum / _rate);
+        return minimum;
     }
 
     // The caller supplies silence for unused channels and underruns.
-    public void Read(float[] data, int channels, int rate)
+    public void Read(float[] data, int channels, int rate, int preRollMs = 50,
+                     bool adaptive = false)
     {
         if (channels <= 0 || rate <= 0) return;
+        var frames = data.Length / channels;
+        var blockMinimum = (int)Math.Ceiling((double)frames * _rate / rate) + 2;
+        var floorMs = Math.Clamp(preRollMs, 10, 200);
         if (_overflow)
         {
             // After a DSP pause, discard stale audio and prime from live input.
             _read = _write;
             _overflow = false;
+            _reserveMs = 0;
+            UpdateTarget(floorMs, blockMinimum);
             ResetPlayback();
             return;
         }
         var read = _read;
         var count = (_write - read + _capacity) % _capacity;
-        var frames = data.Length / channels;
-        var blockSamples = (double)frames * _rate / rate;
-        // Leave room for interpolation even when one block exceeds 50 ms.
-        // Until playback starts, an incomplete block is not an underrun.
-        var minimum = Math.Max(_rate / 20, (int)Math.Ceiling(blockSamples) + 2);
+        if (!adaptive)
+        {
+            _reserveMs = _windowFrames = 0;
+            _lowWater = int.MaxValue;
+        }
+        // Both thresholds apply to occupancy before consuming this block.
+        var minimum = UpdateTarget(floorMs, blockMinimum);
         if (!_playing && count < minimum) return;
 
-        // Keep the 40 ms deadband above the minimum so a large block alone
-        // never causes the resampler to speed up and drain its own pre-roll.
+        // Allow one 60 Hz packet of jitter in adaptive mode. Limit changes
+        // to 1% and slew smoothly so a single late packet has little effect.
         var surplus = (double)(count - minimum) / _rate;
-        var target = surplus > 0.04 ? 1.02 : surplus < 0 ? 0.98 : 1;
+        var target = adaptive
+          ? (surplus > 0.017 ? 1.01 : surplus < 0 ? 0.99 : 1)
+          : (surplus > 0.04 ? 1.02 : surplus < 0 ? 0.98 : 1);
         _speed += (target - _speed) * 0.05;
         var step = _speed * _rate / rate;
-        if (count < (int)(_phase + frames * step) + 2)
+        var consumed = (int)(_phase + frames * step);
+        if (count < consumed + 2)
         {
+            if (adaptive)
+            {
+                _reserveMs += 15;
+                UpdateTarget(floorMs, blockMinimum);
+            }
             _read = (read + count) % _capacity;
             ResetPlayback();
             return;
         }
 
+        // Count only successful reads. A starvation at the end of a
+        // window must not also be counted as a near miss.
+        if (adaptive && _playing)
+        {
+            Adapt(count - consumed, frames, rate);
+            UpdateTarget(floorMs, blockMinimum);
+        }
         _playing = true;
+        // Only aligned, unresampled stereo can bypass interpolation.
+        // Never round a fractional phase to regain this fast path.
+        // Keep the read index private until both sides of a wrap are copied.
+        if (channels == 2 && step == 1 && _phase == 0)
+        {
+            var first = Math.Min(frames, _capacity - read);
+            Array.Copy(_samples, read * 2, data, 0, first * 2);
+            if (first < frames)
+                Array.Copy(_samples, 0, data, first * 2, (frames - first) * 2);
+            _read = (read + frames) % _capacity;
+            return;
+        }
+
         for (var i = 0; i < frames; i++)
         {
             var next = (read + 1) % _capacity;

@@ -6,6 +6,10 @@
     <RuntimeDir>../../Packages/jp.keijiro.klak.ndi/Runtime</RuntimeDir>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/Scripts/AuraLatency.cs" />
+    <Compile Include="$(RuntimeDir)/Internal/RecvHelper.cs" />
+    <Compile Include="$(RuntimeDir)/Internal/SharedInstance.cs" />
+    <Compile Include="$(RuntimeDir)/Component/NdiFinder.cs" />
     <Compile Include="$(RuntimeDir)/Internal/AudioBuffer.cs" />
     <Compile Include="$(RuntimeDir)/Internal/AudioCapture.cs" />
     <Compile Include="$(RuntimeDir)/Interop/Structs.cs" />
